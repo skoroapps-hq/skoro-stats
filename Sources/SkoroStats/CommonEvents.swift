@@ -53,12 +53,18 @@ extension StatsCollector {
         flush()
     }
 
+    /// Not sent from the sandbox (TestFlight, Xcode): see `StatsStoreEnvironment`.
     public func purchase(product: String, context: String, outcome: StatsPurchaseOutcome) {
+        guard storeEnvironment != .sandbox else { return }
         send("purchase", ["product": product, "context": context, "outcome": outcome.rawValue])
         flush()
     }
 
-    public func restore(_ outcome: StatsRestoreOutcome) { send("restore", ["outcome": outcome.rawValue]) }
+    /// Not sent from the sandbox (TestFlight, Xcode), like `purchase`.
+    public func restore(_ outcome: StatsRestoreOutcome) {
+        guard storeEnvironment != .sandbox else { return }
+        send("restore", ["outcome": outcome.rawValue])
+    }
     public func trialReminder(_ on: Bool) { send("trial_reminder", ["on": on ? "1" : "0"]) }
     public func lockedTap(feature: String) { send("locked_tap", ["feature": feature]) }
     public func reviewPrompt(_ trigger: String) { send("review_prompt", ["trigger": trigger]) }

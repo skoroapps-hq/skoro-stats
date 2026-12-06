@@ -136,7 +136,9 @@ stats.transport = HTTPStatsTransport(app: "notes", key: "<its key>",
 stats.flush()
 ```
 
-Leave out `tier:` for an app with nothing to buy. The package ships a privacy manifest (no
+Leave out `tier:` for an app with nothing to buy. Purchases and restores made in the sandbox (TestFlight, or a build run from
+Xcode) aren't sent: the collector asks StoreKit's `AppTransaction` once at launch, and counts
+them when StoreKit can't say, so a real purchase is never lost. The package ships a privacy manifest (no
 tracking; product interaction, not linked to the user, used for analytics). Still mention
 these statistics in your privacy policy and your App Store privacy answers.
 

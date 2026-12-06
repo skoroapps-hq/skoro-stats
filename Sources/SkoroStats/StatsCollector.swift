@@ -37,11 +37,20 @@ open class StatsCollector {
     public let session = UUID().uuidString
     public var transport: StatsTransport?
     public private(set) var buffer: [Event] = []
+    /// Where purchases go: until StoreKit answers, `unknown`. Purchases and restores from
+    /// the sandbox (TestFlight, Xcode) aren't sent.
+    public private(set) var storeEnvironment: StatsStoreEnvironment = .unknown
     private let enabled: () -> Bool
     private let started = Date()
 
-    public init(enabled: @escaping () -> Bool) {
+    /// `storeEnvironment` is looked up once at launch; tests pass their own.
+    public init(enabled: @escaping () -> Bool,
+                storeEnvironment: @escaping @Sendable () async -> StatsStoreEnvironment = StatsStoreEnvironment.current) {
         self.enabled = enabled
+        Task { [weak self] in
+            let environment = await storeEnvironment()
+            self?.storeEnvironment = environment
+        }
     }
 
     /// Kept in memory until `flush()` or until `batchSize` events wait.

@@ -8,15 +8,33 @@ final class SkoroStatsTests: XCTestCase {
         func send(session: String, events: [StatsEvent]) { batches.append(events) }
     }
 
-    private func collector(enabled: Bool = true) -> (StatsCollector, Recording) {
-        let stats = StatsCollector(enabled: { enabled })
+    private func collector(enabled: Bool = true, store: StatsStoreEnvironment = .production) async -> (StatsCollector, Recording) {
+        let stats = StatsCollector(enabled: { enabled }, storeEnvironment: { store })
+        while stats.storeEnvironment != store { await Task.yield() }
         let transport = Recording()
         stats.transport = transport
         return (stats, transport)
     }
 
-    func testCommonEventsSendOnlyAllowedKeysAndValues() throws {
-        let (stats, transport) = collector()
+    func testSandboxPurchasesAndRestoresAreNotSent() async {
+        let (stats, transport) = await collector(store: .sandbox)
+        stats.purchase(product: "yearly", context: "settings", outcome: .purchased)
+        stats.restore(.restored)
+        stats.paywallShown(context: "settings")
+        stats.flush()
+        XCTAssertEqual(transport.batches.flatMap { $0 }.map(\.name), ["paywall_shown"])
+    }
+
+    func testPurchasesAreSentWhenTheStoreIsUnknown() async {
+        let (stats, transport) = await collector(store: .unknown)
+        stats.purchase(product: "yearly", context: "settings", outcome: .purchased)
+        stats.restore(.restored)
+        stats.flush()
+        XCTAssertEqual(transport.batches.flatMap { $0 }.map(\.name), ["purchase", "restore"])
+    }
+
+    func testCommonEventsSendOnlyAllowedKeysAndValues() async throws {
+        let (stats, transport) = await collector()
         stats.firstRun("onboarding")
         stats.onboardingStep("welcome")
         stats.paywallShown(context: "settings")
@@ -41,8 +59,8 @@ final class SkoroStatsTests: XCTestCase {
         XCTAssertEqual(events.first { $0.name == "paywall_closed" }?.props["seconds"], "30+")
     }
 
-    func testPaywallCloseAndPurchaseLeaveAtOnce() {
-        let (stats, transport) = collector()
+    func testPaywallCloseAndPurchaseLeaveAtOnce() async {
+        let (stats, transport) = await collector()
         stats.paywallClosed(context: "a", after: 1)
         XCTAssertEqual(transport.batches.count, 1)
         stats.purchase(product: "p", context: "a", outcome: .failed)
@@ -50,16 +68,16 @@ final class SkoroStatsTests: XCTestCase {
         XCTAssertTrue(stats.buffer.isEmpty)
     }
 
-    func testOffSendsNothing() {
-        let (stats, transport) = collector(enabled: false)
+    func testOffSendsNothing() async {
+        let (stats, transport) = await collector(enabled: false)
         stats.send("x", [:])
         stats.flush()
         XCTAssertTrue(stats.buffer.isEmpty)
         XCTAssertTrue(transport.batches.isEmpty)
     }
 
-    func testFullBatchFlushes() {
-        let (stats, transport) = collector()
+    func testFullBatchFlushes() async {
+        let (stats, transport) = await collector()
         for _ in 0..<StatsCollector.batchSize { stats.send("x", [:]) }
         XCTAssertEqual(transport.batches.first?.count, StatsCollector.batchSize)
         XCTAssertTrue(stats.buffer.isEmpty)
@@ -69,7 +87,7 @@ final class SkoroStatsTests: XCTestCase {
         final class AppStats: StatsCollector {
             func levelWon() { send("level_won", [:]) }
         }
-        let stats = AppStats(enabled: { true })
+        let stats = AppStats(enabled: { true }, storeEnvironment: { .production })
         stats.levelWon()
         stats.firstRun("onboarding")
         XCTAssertEqual(stats.buffer.map(\.name), ["level_won", "first_run"])
@@ -117,8 +135,8 @@ final class SkoroStatsTests: XCTestCase {
         XCTAssertEqual([-1, 0, 1, 2, 7, 8, 30, 31, 400].map(StatsCollector.daysBucket), ["0", "0", "1", "2-7", "2-7", "8-30", "8-30", "31+", "31+"])
     }
 
-    func testSessionStartKeepsTheAppsOwnFactsAndTheBucket() throws {
-        let (stats, transport) = collector()
+    func testSessionStartKeepsTheAppsOwnFactsAndTheBucket() async throws {
+        let (stats, transport) = await collector()
         stats.sessionStart(daysSinceInstall: 12, ["worlds": "2+", "days": "bogus"])
         stats.flush()
         let event = try XCTUnwrap(transport.batches.first?.first)
