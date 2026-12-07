@@ -114,7 +114,7 @@ repository of its own: `cd server/config && git init`, then push it to a private
 
 ## In the app
 
-Swift Package Manager: `https://github.com/skoroapps-hq/skoro-stats`, from `2.0.2`.
+Swift Package Manager: `https://github.com/skoroapps-hq/skoro-stats`, from `2.1.0`.
 
 ```swift
 import SkoroStats
