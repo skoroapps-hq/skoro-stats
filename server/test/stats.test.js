@@ -239,7 +239,7 @@ test("a second app gets the common events, its own, its own key, and stays apart
     assert.deepEqual(rows(e).filter((r) => r.app === "demo").map((r) => r.name), ["level_won", "paywall_shown"], "reader's own event isn't demo's");
     const s = await summary(e, "demo", 30, now);
     assert.deepEqual(s.paywalls.map((p) => p.context), ["shop"]);
-    assert.deepEqual(s.panels[0].rows, [{ value: "2", count: 1, sessions: 1 }]);
+    assert.deepEqual(s.panels[0].rows, [{ value: "2", values: ["2"], count: 1, sessions: 1 }]);
     assert.deepEqual(s.funnel.steps, []);
   } finally {
     delete apps.demo;
@@ -517,5 +517,23 @@ test("the dashboard keeps an answer for a few minutes; Reload asks for fresh num
     globalThis.fetch = realFetch;
     delete globalThis.caches;
     resetKeysForTests();
+  }
+});
+
+test("an event filter keeps only the sessions that sent the event with those values, in every section", async () => {
+  const e = env();
+  const at = Date.UTC(2026, 10, 2);
+  await ingest(post({ ...base, device: "iphone", events: [{ n: "file_read", p: { ext: "swift", sample: "0" } }] }), e, at);
+  await ingest(post({ ...base, session: "22222222-2222-2222-2222-222222222222", events: [{ n: "file_read", p: { ext: "md", sample: "1" } }] }), e, at);
+  await ingest(post({ ...base, session: "33333333-3333-3333-3333-333333333333", device: "android", events: [{ n: "file_read", p: { ext: "kt", sample: "0" } }] }), e, at);
+  const own = await summary(e, "reader", 30, at, null, { ev: JSON.stringify({ e: "file_read", p: { sample: "0" } }) });
+  assert.deepEqual(own.breakdown.devices.map((x) => x.value).sort(), ["android", "iphone"]);
+  assert.equal(own.daily.reduce((s, r) => s + r.sessions, 0), 2);
+  assert.deepEqual(own.panels.find((p) => p.id === "sample").rows.map((x) => [x.value, x.values]), [["0", ["0"]]]);
+  const kt = await summary(e, "reader", 30, at, null, { ev: JSON.stringify({ e: "file_read", p: { ext: "kt", sample: "0" } }) });
+  assert.deepEqual(kt.breakdown.devices.map((x) => x.value), ["android"]);
+  // a malformed filter is ignored rather than narrowing to nothing
+  for (const bad of ["{", "[]", JSON.stringify({ e: "" }), JSON.stringify({ e: "file_read", p: { ext: 5 } })]) {
+    assert.equal((await summary(e, "reader", 30, at, null, { ev: bad })).daily.reduce((s, r) => s + r.sessions, 0), 3);
   }
 });

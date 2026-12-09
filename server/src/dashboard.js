@@ -47,6 +47,7 @@ export default {
       const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get("day") ?? "") ? url.searchParams.get("day") : null;
       const filters = Object.fromEntries(FILTERS.filter((column) => url.searchParams.has(column))
         .map((column) => [column, url.searchParams.get(column).slice(0, 64)]));
+      if (url.searchParams.has("ev")) filters.ev = url.searchParams.get("ev").slice(0, 1000);
       const body = url.pathname === "/api/overview"
         ? await overview(env, days, Date.now(), day, filters)
         : await summary(env, url.searchParams.get("app") || Object.keys(apps)[0], days, Date.now(), day, filters);

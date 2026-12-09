@@ -52,7 +52,8 @@ td.n { text-align: right; }
 tr.weekend td { background: var(--weekend); }
 tr.weekend td:first-child small { color: var(--weekend-fg); font-weight: 600; }
 td small { color: var(--muted); margin-left: 6px; }
-#daily tbody tr, .pickable tbody tr, #apps tbody tr { cursor: pointer; }
+#daily tbody tr, .pickable tbody tr, #apps tbody tr, tr[data-ev] { cursor: pointer; }
+td [data-ev] { text-decoration: underline dotted; text-underline-offset: 3px; }
 #daily tbody tr:hover td, .pickable tbody tr:hover td, #apps tbody tr:hover td { filter: brightness(1.08); }
 body.overall .one-app, body:not(.overall) .all-apps { display: none; }
 tr.picked td { background: var(--picked); box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
@@ -128,7 +129,7 @@ footer a { color: inherit; }
   <section class="one-app"><h2>Paywall by context</h2><div class="scroll" id="paywalls"></div></section>
   <div class="grid one-app">
     <section><h2>Locked features tapped</h2><div class="scroll" id="locked"></div></section>
-    <section><h2>Purchases</h2><div class="scroll" id="products"></div></section>
+    <section><h2>Purchases <span class="muted" style="font-weight:400">· tap a row to see only those sessions, or an outcome for every plan</span></h2><div class="scroll" id="products"></div></section>
   </div>
   <div class="grid">
     <section><h2>Days since install</h2><div class="scroll" id="returning"></div></section>
@@ -232,6 +233,16 @@ let picked = query.get("day") || null;
 const COLUMNS = { version: "Version", system: "OS", country: "Country", pro: "Pro", device: "Device" };
 const filters = {}; // column → value, on top of the day
 for (const column in COLUMNS) if (query.get(column)) filters[column] = query.get(column);
+// One app's event filter: sessions that sent event e with properties p; label is only for the chip.
+let eventFilter = null;
+try { const ev = JSON.parse(query.get("ev") || "null"); if (ev?.e) eventFilter = { e: ev.e, p: ev.p ?? {}, label: query.get("evl") || ev.e }; } catch {}
+const evKey = (e, p) => JSON.stringify({ e, p });
+const evAttrs = (e, p, label) => ' data-ev="' + esc(evKey(e, p)) + '" data-evl="' + esc(label) + '"' +
+  (eventFilter && evKey(eventFilter.e, eventFilter.p) === evKey(e, p) ? ' class="picked"' : "");
+function filterEvent(e, p, label) {
+  eventFilter = e == null || (eventFilter && evKey(eventFilter.e, eventFilter.p) === evKey(e, p)) ? null : { e, p, label };
+  load();
+}
 if (query.get("app")) { // keep the chosen app across reloads, even one only the API lists
   const sel = $("app"), want = query.get("app");
   if (![...sel.options].some((o) => o.value === want)) sel.add(new Option(want, want));
@@ -244,6 +255,8 @@ function remember() {
   url.searchParams.set("days", $("days").value);
   if (picked) url.searchParams.set("day", picked); else url.searchParams.delete("day");
   for (const column in COLUMNS) if (filters[column] != null) url.searchParams.set(column, filters[column]); else url.searchParams.delete(column);
+  if (eventFilter) { url.searchParams.set("ev", evKey(eventFilter.e, eventFilter.p)); url.searchParams.set("evl", eventFilter.label); }
+  else { url.searchParams.delete("ev"); url.searchParams.delete("evl"); }
   history.replaceState(null, "", url);
 }
 function filterBy(column, value) {
@@ -260,12 +273,14 @@ const appOptions = (apps, selected) => '<option value="*">All apps</option>' +
   apps.map((a) => "<option" + (a === selected ? " selected" : "") + ">" + esc(a) + "</option>").join("");
 async function load(fresh) {
   const app = $("app").value, days = $("days").value, overall = app === ALL;
-  if (overall) delete filters.version; // versions differ from app to app
+  if (overall) { delete filters.version; eventFilter = null; } // versions and events differ from app to app
   remember();
   document.body.classList.toggle("overall", overall);
   $("chips").innerHTML = (picked ? chip(WEEKDAYS[weekday(picked)] + " " + picked, "day") : "") +
-    Object.entries(filters).map(([column, value]) => chip(COLUMNS[column] + ": " + value, column)).join("");
-  const filterQuery = Object.entries(filters).map(([column, value]) => "&" + column + "=" + encodeURIComponent(value)).join("");
+    Object.entries(filters).map(([column, value]) => chip(COLUMNS[column] + ": " + value, column)).join("") +
+    (eventFilter ? chip(eventFilter.label, "ev") : "");
+  const filterQuery = Object.entries(filters).map(([column, value]) => "&" + column + "=" + encodeURIComponent(value)).join("") +
+    (eventFilter ? "&ev=" + encodeURIComponent(evKey(eventFilter.e, eventFilter.p)) : "");
   const endpoint = overall ? "/api/overview?" : "/api/summary?app=" + encodeURIComponent(app) + "&";
   const response = await fetch(endpoint + "days=" + days + (picked ? "&day=" + picked : "") + filterQuery + (fresh === true ? "&fresh=1" : ""), { credentials: "same-origin" });
   if (!response.ok) { $("tiles").innerHTML = '<div class="empty">Couldn’t load: ' + response.status + "</div>"; return; }
@@ -332,7 +347,11 @@ async function load(fresh) {
     ["Conversion", (r) => '<span class="good">' + pct(r.purchased, r.shown) + "</span>", true],
     ["Closed within", (r) => Object.entries(r.seconds).sort(([a], [b]) => parseInt(a) - parseInt(b)).map(([k, v]) => k + "s: " + v).join(" · ")]], "shown");
   $("locked").innerHTML = table(d.locked, [["Feature", "feature"], ["Taps", "taps"], ["Sessions that bought", "boughtSessions"]], "taps");
-  $("products").innerHTML = table(d.products, [["Plan", "product"], ["Outcome", "outcome"], ["Count", "count"]], "count");
+  // a row: that plan and outcome; the outcome alone (its underlined word): that outcome for every plan
+  $("products").innerHTML = table(d.products, [["Plan", "product"],
+    ["Outcome", (r) => "<span" + evAttrs("purchase", { outcome: r.outcome }, "Purchases: " + (r.outcome ?? "(not set)")).replace(' class="picked"', ' style="color:var(--accent)"') + ">" + esc(r.outcome ?? "(not set)") + "</span>", true],
+    ["Count", "count"]], "count",
+    (r) => evAttrs("purchase", { product: r.product, outcome: r.outcome }, "Purchases: " + (r.product ?? "(not set)") + " · " + (r.outcome ?? "(not set)")));
   const panelColumns = {
     values: [["Value", "value"], ["Count", "count"], ["Sessions", "sessions"]],
     counts: [["Event", "value"], ["Count", "count"], ["Sessions that bought", "boughtSessions"]],
@@ -341,8 +360,17 @@ async function load(fresh) {
   const panelLabel = (p, v) => v == null ? "(not set)" : p.labels?.[v] ?? (p.prefix ?? "") + v;
   // Panels with nothing to show fold into one line at the end.
   const empty = d.panels.filter((p) => !p.rows.length);
-  $("panels").innerHTML = d.panels.filter((p) => p.rows.length).map((p) => "<section><h2>" + esc(p.title) + '</h2><div class="scroll">' +
-    table(p.rows.map((r) => ({ ...r, value: panelLabel(p, r.value) })), panelColumns[p.type], "count") + "</div></section>").join("") +
+  // a row narrows the whole page to the sessions that sent that event (with those values)
+  const panelFilter = (p, r) => {
+    const label = p.title + ": " + panelLabel(p, r.value);
+    if (p.type === "values") return evAttrs(p.event, Object.fromEntries(p.props.map((prop, i) => [prop, r.values[i] ?? null])), label);
+    if (p.type === "counts") return evAttrs(r.value, {}, p.title + ": " + r.value);
+    if (p.type === "flags") return evAttrs(p.event, { [r.value]: "1" }, label);
+    return "";
+  };
+  $("panels").innerHTML = d.panels.filter((p) => p.rows.length).map((p) => "<section><h2>" + esc(p.title) + ' <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll">' +
+    table(p.rows.map((r) => ({ ...r, label: panelLabel(p, r.value) })), panelColumns[p.type].map((c) => c[1] === "value" ? [c[0], "label"] : c), "count",
+          (r) => panelFilter(p, r)) + "</div></section>").join("") +
     (empty.length ? '<section class="nodata"><h2>Nothing in this period</h2><div>' + empty.map((p) => esc(p.title)).join(" · ") + "</div></section>" : "");
   applyFolds();
 }
@@ -374,20 +402,28 @@ $("daily").onclick = (event) => { const row = event.target.closest("tr[data-day]
 for (const el of document.querySelectorAll(".pickable")) {
   el.onclick = (event) => { const row = event.target.closest("tr[data-value]"); if (row) filterBy(el.dataset.column, row.dataset.value); };
 }
+for (const id of ["products", "panels"]) {
+  $(id).addEventListener("click", (event) => {
+    const el = event.target.closest("[data-ev]");
+    if (!el || event.target.closest("h2")) return;
+    const { e, p } = JSON.parse(el.dataset.ev);
+    filterEvent(e, p, el.dataset.evl);
+  });
+}
 $("apps").onclick = (event) => { // open that app; the day and filters stay
   const row = event.target.closest("tr[data-app]");
   if (row) { $("app").value = row.dataset.app; load(); }
 };
 $("chips").onclick = (event) => {
   const clear = event.target.closest("button[data-clear]")?.dataset.clear;
-  if (clear === "day") pick(null); else if (clear) filterBy(clear, null);
+  if (clear === "day") pick(null); else if (clear === "ev") filterEvent(null); else if (clear) filterBy(clear, null);
 };
 document.addEventListener("keydown", (event) => { // Escape drops filters one by one, the newest first
   if (event.key !== "Escape") return;
   const columns = Object.keys(filters);
-  if (columns.length) filterBy(columns[columns.length - 1], null); else if (picked) pick(null);
+  if (eventFilter) filterEvent(null); else if (columns.length) filterBy(columns[columns.length - 1], null); else if (picked) pick(null);
 });
-$("reload").onclick = () => load(true); $("app").onchange = () => { for (const column in filters) delete filters[column]; picked = null; load(); }; $("days").onchange = load;
+$("reload").onclick = () => load(true); $("app").onchange = () => { for (const column in filters) delete filters[column]; eventFilter = null; picked = null; load(); }; $("days").onchange = load;
 load();
 </script>
 </body>

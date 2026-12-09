@@ -24,6 +24,31 @@ const SQL_COLUMNS = {
 };
 const sqlColumn = (column) => SQL_COLUMNS[column] ?? column;
 
+/// An event filter (`ev`, one app's view only): the sessions that sent event `e` with every property in `p`
+/// (null: the property was not set). Parsed from the page's JSON; anything else is ignored. Values are only ever
+/// compared in JavaScript or bound, never spliced into SQL.
+export function parseEventFilter(text) {
+  let f;
+  try { f = JSON.parse(String(text ?? "")); } catch { return null; }
+  const short = (v) => typeof v === "string" && v.length > 0 && v.length <= 64;
+  if (!f || typeof f !== "object" || !short(f.e)) return null;
+  const p = f.p && typeof f.p === "object" && !Array.isArray(f.p) ? f.p : {};
+  const props = Object.entries(p);
+  if (props.length > 6 || !props.every(([k, v]) => short(k) && (v === null || short(v)))) return null;
+  return { e: f.e, p: Object.fromEntries(props) };
+}
+
+/// The sessions ("app session") that sent the filter's event with its properties, from `start` on.
+async function eventSessions(env, app, start, f) {
+  const rows = await all(env, "SELECT session, props FROM events WHERE app = ? AND day >= ? AND name = ?", app, start, f.e);
+  const sessions = new Set();
+  for (const row of rows) {
+    const p = JSON.parse(row.props);
+    if (Object.entries(f.p).every(([k, v]) => (p[k] ?? null) === v)) sessions.add(app + " " + row.session);
+  }
+  return sessions;
+}
+
 /// The ones the all-apps view takes: a version number means something else in each app.
 export const SHARED_FILTERS = FILTERS.filter((column) => column !== "version");
 
@@ -197,11 +222,17 @@ export async function summary(env, app, days, now = Date.now(), day = null, filt
   const config = apps[app] ?? { panels: [] };
   const earlier = before(from, days, day);
 
-  const [rows, earlierEvents, events] = await Promise.all([
+  const ev = parseEventFilter(filters.ev);
+  const [allRows, allEarlierEvents, allEvents, only] = await Promise.all([
     sessionRows(env, "app = ? AND day >= ?", [app, earliest(from, earlier.start, day ?? from)]),
     eventRows(env, `app = ? AND ${earlier.sql}${f.sql}`, [app, ...earlier.args, ...f.args], PAYWALL_EVENTS),
     eventRows(env, scope, p, [...PAYWALL_EVENTS, "paywall_closed", "locked_tap", "session_start", ...config.panels.flatMap(panelEvents)]),
+    ev ? eventSessions(env, app, earliest(from, earlier.start, day ?? from), ev) : null,
   ]);
+  // the event filter keeps only the sessions that sent it, in every section and in the period before
+  const rows = only ? allRows.filter((row) => only.has(row.app + " " + row.session)) : allRows;
+  const earlierEvents = only ? allEarlierEvents.filter((row) => only.has(row.session)) : allEarlierEvents;
+  const events = only ? allEvents.filter((row) => only.has(row.session)) : allEvents;
   const bought = new Set(events.filter(purchased).map((row) => row.session));
 
   const paywalls = {};
@@ -240,7 +271,7 @@ export async function summary(env, app, days, now = Date.now(), day = null, filt
   const versionDays = byDay(inPeriod.filter(matches("version")), (row) => row.day + " " + row.version,
                             (row) => ({ day: row.day, version: row.version })).map(({ firstRuns, ...row }) => row);
   return {
-    app, days, from, day, filters: Object.fromEntries(picked),
+    app, days, from, day, filters: { ...Object.fromEntries(picked), ...(ev ? { ev } : {}) },
     apps: Object.keys(apps),
     previous: { ...previous, from: earlier.label },
     daily: byDay(inPeriod.filter(matches(null))),
@@ -310,8 +341,9 @@ export async function overview(env, days, now = Date.now(), day = null, filters 
 
 /// One app-declared section, from the view's events; `bought`: the sessions with a purchase.
 function panel(definition, events, bought) {
-  const { id, title, type, prefix, labels } = definition;
-  return { id, title, type, prefix, labels, rows: panelRows(definition, events, bought) };
+  const { id, title, type, prefix, labels, event } = definition;
+  const props = type === "values" ? definition.props ?? [definition.prop] : undefined;
+  return { id, title, type, prefix, labels, event, props, rows: panelRows(definition, events, bought) };
 }
 
 function panelRows(definition, events, bought) {
@@ -329,7 +361,7 @@ function panelRows(definition, events, bought) {
         .slice(0, definition.limit ?? 30)
         .map(({ values, count, sessions }) => ({
           value: props.length === 1 ? values[0] : values.map((value) => value ?? "(not set)").join(" · "),
-          count, sessions,
+          values, count, sessions,
         }));
       if (!definition.order) return joined;
       const rank = (value) => { const i = definition.order.indexOf(value); return i < 0 ? definition.order.length : i; };
