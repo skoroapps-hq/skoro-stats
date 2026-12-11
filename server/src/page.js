@@ -100,6 +100,17 @@ section.folded > :not(h2) { display: none; }
 #welcome pre { margin: 0; padding: 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); overflow: auto; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
 #welcome code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
 body:not(.nothing) #welcome, body.nothing main > :not(header):not(#welcome):not(footer) { display: none; }
+/* a view that takes a moment dims; quick ones don't flicker */
+main > section, main > .grid { transition: opacity .15s; }
+body.loading main > section, body.loading main > .grid { opacity: .5; transition-delay: .25s; }
+.error { border: 1px solid var(--bad); color: var(--bad); border-radius: 10px; padding: 10px 14px; font-weight: 600; }
+.error button { margin-left: 8px; }
+.bad { color: var(--bad); font-weight: 600; }
+.tile.tappable { cursor: pointer; border-radius: 10px; padding: 6px 8px; margin: -6px -8px; }
+.tile.tappable:hover { background: var(--bg); }
+.tile.picked { background: var(--picked); box-shadow: inset 0 0 0 1px var(--accent); }
+.flag { margin-right: 6px; }
+h2 .csv { float: right; font-size: 12px; font-weight: 600; padding: 2px 8px; color: var(--muted); cursor: pointer; }
 footer { text-align: center; color: var(--muted); font-size: 12px; }
 footer a { color: inherit; }
 @media (max-width: 600px) { h1 { font-size: 22px; } .tile b { font-size: 22px; } section { padding: 12px; border-radius: 12px; } th, td { padding: 6px; } }
@@ -116,6 +127,7 @@ footer a { color: inherit; }
     </div>
   </header>
   <div class="chips" id="chips"></div>
+  <div class="error" id="error" role="alert" hidden></div>
   <section id="welcome"><h2>No events yet</h2>
     <p>Nothing has arrived in this period. Apps send to <code>${escape(ingest || "https://<your ingest Worker>")}/v1/events</code> (Release builds only, if you followed the README). To check the server, send one test event, which counts as one session:</p>
     <pre id="curl"></pre></section>
@@ -155,11 +167,31 @@ function table(rows, columns, barKey, rowAttrs) {
   return "<table><thead><tr>" + columns.map((c) => "<th>" + esc(c[0]) + "</th>").join("") + "</tr></thead><tbody>" +
     rows.map((r) => "<tr" + (rowAttrs ? rowAttrs(r) : "") + ">" + columns.map((c) => {
       const v = typeof c[1] === "function" ? c[1](r) : r[c[1]];
-      if (barKey && c[1] === barKey) return '<td class="n bar"><span style="width:' + (100 * (v || 0) / max) + '%"></span><em>' + esc(num(v)) + "</em></td>";
-      return '<td class="' + (typeof v === "number" ? "n" : "") + '">' + (c[2] ? v : esc(num(v))) + "</td>";
+      const raw = c[3] ? c[3](r) : typeof v === "number" ? v : null, csv = raw == null ? "" : ' data-csv="' + esc(raw) + '"';
+      if (barKey && c[1] === barKey) return '<td class="n bar"' + csv + '><span style="width:' + (100 * (v || 0) / max) + '%"></span><em>' + esc(num(v)) + "</em></td>";
+      return '<td class="' + (typeof v === "number" ? "n" : "") + '"' + csv + ">" + (c[2] ? v : esc(num(v))) + "</td>";
     }).join("") + "</tr>").join("") + "</tbody></table>";
 }
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+/// A day (YYYY-MM-DD) as people write it in this browser's language: "Dec 11", the year only when it isn't this one.
+const THIS_YEAR = new Date().getUTCFullYear();
+function fmtDay(day, withWeekday) {
+  const date = new Date(day + "T00:00:00Z");
+  return date.toLocaleDateString(undefined, { timeZone: "UTC", month: "short", day: "numeric",
+    ...(date.getUTCFullYear() !== THIS_YEAR ? { year: "numeric" } : {}), ...(withWeekday ? { weekday: "short" } : {}) });
+}
+/// A country code (Cloudflare's two letters) with its flag and name; XX: unknown, T1: Tor.
+let regionNames = null;
+try { regionNames = new Intl.DisplayNames(undefined, { type: "region" }); } catch {}
+const flag = (cc) => /^[A-Z]{2}$/.test(cc) && cc !== "XX" ? String.fromCodePoint(...[...cc].map((c) => 0x1F1A5 + c.charCodeAt(0))) : "";
+function countryName(cc) {
+  if (cc == null || cc === "XX") return "Unknown";
+  if (cc === "T1") return "Tor";
+  try { const name = regionNames?.of(cc); if (name && name !== cc) return name; } catch {}
+  return String(cc);
+}
+const countryHtml = (cc) => (flag(cc) ? '<span class="flag" aria-hidden="true">' + flag(cc) + "</span>" : "") + esc(countryName(cc)) +
+  (cc != null && countryName(cc) !== cc ? "<small>" + esc(cc) + "</small>" : "");
 const SERIES = 6; // --s1 … --s6; a series past these isn't drawn in its own colour
 const seriesColor = (i) => "var(--s" + (i + 1) + ")";
 /// Every day of the period, so days without events show as 0 rather than vanish.
@@ -185,7 +217,7 @@ function lineChart(el, spec) {
   for (const v of [0, max / 2, max]) svg += '<line class="grid-line" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '"/>' +
     '<text class="axis" x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + tick(v) + "</text>";
   const labelled = n > 1 ? [0, Math.floor((n - 1) / 2), n - 1] : [0];
-  for (const i of labelled) svg += '<text class="axis" x="' + x(i) + '" y="' + (H - 6) + '" text-anchor="' + (i === 0 ? "start" : i === n - 1 ? "end" : "middle") + '">' + spec.days[i].slice(5) + "</text>";
+  for (const i of labelled) svg += '<text class="axis" x="' + x(i) + '" y="' + (H - 6) + '" text-anchor="' + (i === 0 ? "start" : i === n - 1 ? "end" : "middle") + '">' + esc(fmtDay(spec.days[i])) + "</text>";
   const pickedAt = spec.days.indexOf(picked);
   if (pickedAt >= 0) svg += '<line class="picked-day" x1="' + x(pickedAt) + '" x2="' + x(pickedAt) + '" y1="' + T + '" y2="' + (H - B) + '"/>';
   for (const s of spec.series) {
@@ -202,7 +234,7 @@ function lineChart(el, spec) {
     const i = at(event), cx = x(i);
     cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
     dots.innerHTML = spec.series.filter((s) => s.values[i] != null).map((s) => '<circle class="dot" r="4" cx="' + cx + '" cy="' + y(s.values[i]) + '" fill="' + s.color + '"/>').join("");
-    tip.innerHTML = "<b>" + WEEKDAYS[weekday(spec.days[i])] + " " + spec.days[i] + "</b>" +
+    tip.innerHTML = "<b>" + esc(fmtDay(spec.days[i], true)) + "</b>" +
       spec.series.map((s) => '<div><i style="background:' + s.color + '"></i><span>' + esc(s.name) + ":</span> " + fmt(s.values[i]) + "</div>").join("");
     tip.hidden = false;
     tip.style.left = (cx + 12 + tip.offsetWidth > W ? cx - 12 - tip.offsetWidth : cx + 12) + "px";
@@ -237,8 +269,9 @@ for (const column in COLUMNS) if (query.get(column)) filters[column] = query.get
 let eventFilter = null;
 try { const ev = JSON.parse(query.get("ev") || "null"); if (ev?.e) eventFilter = { e: ev.e, p: ev.p ?? {}, label: query.get("evl") || ev.e }; } catch {}
 const evKey = (e, p) => JSON.stringify({ e, p });
-const evAttrs = (e, p, label) => ' data-ev="' + esc(evKey(e, p)) + '" data-evl="' + esc(label) + '"' +
-  (eventFilter && evKey(eventFilter.e, eventFilter.p) === evKey(e, p) ? ' class="picked"' : "");
+const evPicked = (e, p) => Boolean(eventFilter) && evKey(eventFilter.e, eventFilter.p) === evKey(e, p);
+const evData = (e, p, label) => ' data-ev="' + esc(evKey(e, p)) + '" data-evl="' + esc(label) + '"';
+const evAttrs = (e, p, label) => evData(e, p, label) + (evPicked(e, p) ? ' class="picked"' : "");
 function filterEvent(e, p, label) {
   eventFilter = e == null || (eventFilter && evKey(eventFilter.e, eventFilter.p) === evKey(e, p)) ? null : { e, p, label };
   load();
@@ -271,20 +304,39 @@ function pick(day) {
 const ALL = "*"; // the app picker's "All apps"
 const appOptions = (apps, selected) => '<option value="*">All apps</option>' +
   apps.map((a) => "<option" + (a === selected ? " selected" : "") + ">" + esc(a) + "</option>").join("");
+let loads = 0; // the newest load; an older one's answer is dropped
+let current = null; // what the page shows, for CSV file names
 async function load(fresh) {
+  const seq = ++loads;
   const app = $("app").value, days = $("days").value, overall = app === ALL;
   if (overall) { delete filters.version; eventFilter = null; } // versions and events differ from app to app
   remember();
   document.body.classList.toggle("overall", overall);
-  $("chips").innerHTML = (picked ? chip(WEEKDAYS[weekday(picked)] + " " + picked, "day") : "") +
-    Object.entries(filters).map(([column, value]) => chip(COLUMNS[column] + ": " + value, column)).join("") +
+  $("chips").innerHTML = (picked ? chip(fmtDay(picked, true), "day") : "") +
+    Object.entries(filters).map(([column, value]) => chip(COLUMNS[column] + ": " + (column === "country" ? (flag(value) + " " + countryName(value)).trim() : value), column)).join("") +
     (eventFilter ? chip(eventFilter.label, "ev") : "");
   const filterQuery = Object.entries(filters).map(([column, value]) => "&" + column + "=" + encodeURIComponent(value)).join("") +
     (eventFilter ? "&ev=" + encodeURIComponent(evKey(eventFilter.e, eventFilter.p)) : "");
   const endpoint = overall ? "/api/overview?" : "/api/summary?app=" + encodeURIComponent(app) + "&";
-  const response = await fetch(endpoint + "days=" + days + (picked ? "&day=" + picked : "") + filterQuery + (fresh === true ? "&fresh=1" : ""), { credentials: "same-origin" });
-  if (!response.ok) { $("tiles").innerHTML = '<div class="empty">Couldn’t load: ' + response.status + "</div>"; return; }
-  const d = await response.json();
+  document.body.classList.add("loading");
+  let d;
+  try {
+    const response = await fetch(endpoint + "days=" + days + (picked ? "&day=" + picked : "") + filterQuery + (fresh === true ? "&fresh=1" : ""), { credentials: "same-origin" });
+    if (seq !== loads) return;
+    if (response.status === 401) throw new Error("you were signed out. Reload the page to sign in again");
+    if (!response.ok) throw new Error("the server answered " + response.status);
+    d = await response.json();
+  } catch (error) {
+    if (seq !== loads) return;
+    document.body.classList.remove("loading");
+    $("error").innerHTML = "Couldn’t load: " + esc(error.message) + '. <button type="button" id="retry">Try again</button>';
+    $("error").hidden = false;
+    return;
+  }
+  if (seq !== loads) return;
+  document.body.classList.remove("loading");
+  $("error").hidden = true;
+  current = { app: overall ? "all-apps" : app, from: d.from, to: picked ?? dayList(d.from, d.days).at(-1) };
   if (d.apps.length) $("app").innerHTML = appOptions(d.apps, app);
   if (picked && picked < d.from) { pick(null); return; } // the day left the period
   const counted = picked ? d.daily.filter((r) => r.day === picked) : d.daily;
@@ -301,13 +353,20 @@ async function load(fresh) {
     return;
   }
   const p = d.previous, rate = (a, b) => b ? 100 * a / b : null;
+  // one app: Paywalls shown and Purchases narrow the page to the sessions that saw or bought
+  const tileFilters = overall ? {} : { "Paywalls shown": ["paywall_shown", {}, "Sessions that saw a paywall"],
+                                       "Purchases": ["purchase", { outcome: "purchased" }, "Sessions that purchased"] };
   $("tiles").innerHTML = [["Sessions", sessions, delta(sessions, p.sessions)], ["First launches", firstRuns, delta(firstRuns, p.firstRuns)],
     ["Paywalls shown", shown, delta(shown, p.shown)], ["Purchases", bought, delta(bought, p.purchased)],
     ["Paywall → purchase", pct(bought, shown), delta(rate(bought, shown), rate(p.purchased, p.shown), true)]]
-    .map(([t, v, change]) => '<div class="tile"><span class="muted">' + t + "</span><b>" + num(v) + "</b>" + change + "</div>").join("");
+    .map(([t, v, change]) => {
+      const f = tileFilters[t];
+      const attrs = f ? ' class="tile tappable' + (evPicked(f[0], f[1]) ? " picked" : "") + '" title="Tap to see only these sessions"' + evData(...f) : ' class="tile"';
+      return "<div" + attrs + '><span class="muted">' + t + "</span><b>" + num(v) + "</b>" + change + "</div>";
+    }).join("");
   const lastBefore = new Date(Date.parse(d.from + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
-  $("compare").textContent = picked ? "Compared with " + WEEKDAYS[weekday(p.from)] + " " + p.from + ", a week earlier"
-                                    : "Compared with the " + d.days + " days before: " + p.from + " – " + lastBefore;
+  $("compare").textContent = picked ? "Compared with " + fmtDay(p.from, true) + ", a week earlier"
+                                    : "Compared with the " + d.days + " days before: " + fmtDay(p.from) + " – " + fmtDay(lastBefore);
   const dates = dayList(d.from, d.days), byDay = Object.fromEntries(d.daily.map((r) => [r.day, r]));
   const onPick = (day) => pick(day === picked ? null : day);
   lineChart($("trend"), overall
@@ -320,12 +379,13 @@ async function load(fresh) {
   $("returning").innerHTML = table(d.returning.map((r) => ({ ...r, label: SINCE_INSTALL[r.value] ?? r.value })),
     [["Since install", "label"], ["Sessions", "sessions"], ["Share", (r) => pct(r.sessions, returningTotal)]], "sessions");
   $("daily").innerHTML = table(d.daily.slice().reverse(),
-    [["Day", (r) => esc(r.day) + "<small>" + WEEKDAYS[weekday(r.day)] + "</small>", true], ["Sessions", "sessions"], ["First launches", "firstRuns"],
+    [["Day", (r) => esc(fmtDay(r.day)) + "<small>" + WEEKDAYS[weekday(r.day)] + "</small>", true, (r) => r.day], ["Sessions", "sessions"], ["First launches", "firstRuns"],
      ...(overall ? d.perApp.map((a) => [a.app, (r) => r.apps[a.app] ?? 0]) : [])], "sessions",
     (r) => ' data-day="' + esc(r.day) + '" class="' + ([0, 6].includes(weekday(r.day)) ? "weekend" : "") + (r.day === picked ? " picked" : "") + '"');
   for (const key of overall ? ["systems", "countries", "pro", "devices"] : ["versions", "systems", "countries", "pro", "devices"]) {
     const column = $(key).dataset.column;
-    $(key).innerHTML = table(d.breakdown[key], [["Value", "value"], ["Sessions", "sessions"]], "sessions",
+    const valueColumn = key === "countries" ? ["Country", (r) => countryHtml(r.value), true, (r) => r.value] : ["Value", "value"];
+    $(key).innerHTML = table(d.breakdown[key], [valueColumn, ["Sessions", "sessions"]], "sessions",
       (r) => ' data-value="' + esc(r.value) + '"' + (filters[column] === String(r.value) ? ' class="picked"' : ""));
   }
   if (overall) {
@@ -341,8 +401,22 @@ async function load(fresh) {
       color: version === "older" ? "var(--muted)" : seriesColor(i),
       values: dates.map((day) => { const r = versionDays[day]; return r?.total ? 100 * (r.versions[version] ?? 0) / r.total : null; }) })) });
   const first = d.funnel.steps[0]?.sessions || 0;
-  $("funnel").innerHTML = table(d.funnel.steps.concat([{ step: "purchased", sessions: d.funnel.purchased }]),
-    [["Step", "step"], ["Sessions", "sessions"], ["Of first step", (r) => pct(r.sessions, first)]], "sessions");
+  const funnelRows = d.funnel.steps.concat([{ step: "purchased", sessions: d.funnel.purchased }])
+    // purchased: of the sessions that reached the paywall step (they buy there, before the steps after it)
+    .map((r, i, rows) => ({ ...r, i, prev: i === rows.length - 1 ? d.funnel.steps.find((s) => s.step === "paywall")?.sessions ?? null : i ? rows[i - 1].sessions : null }));
+  // the onboarding step that keeps the smallest share of the one before it (buying, the last row, is the paywall's business)
+  let worst = null;
+  for (const r of funnelRows.slice(1, -1)) {
+    if (!r.prev) continue;
+    const kept = r.sessions / r.prev;
+    if (kept < 1 && (!worst || kept < worst.kept || (kept === worst.kept && r.prev - r.sessions > worst.prev - worst.sessions))) worst = { ...r, kept };
+  }
+  $("funnel").innerHTML = table(funnelRows,
+    [["Step", "step"], ["Sessions", "sessions"],
+     ["Of previous", (r) => r.prev == null ? "" : '<span class="' + (r.i === worst?.i ? "bad" : "") + '">' + pct(r.sessions, r.prev) + "</span>", true],
+     ["Of first step", (r) => pct(r.sessions, first)]], "sessions") +
+    (worst ? '<div class="muted compare">Biggest drop: <b class="bad">' + esc(num(worst.prev - worst.sessions)) + " of " + esc(num(worst.prev)) +
+             "</b> sessions (" + pct(worst.prev - worst.sessions, worst.prev) + ") don’t reach “" + esc(worst.step) + "” from “" + esc(funnelRows[worst.i - 1].step) + "”</div>" : "");
   $("paywalls").innerHTML = table(d.paywalls, [["Context", "context"], ["Shown", "shown"], ["Closed", "closed"], ["Purchased", "purchased"],
     ["Conversion", (r) => '<span class="good">' + pct(r.purchased, r.shown) + "</span>", true],
     ["Closed within", (r) => Object.entries(r.seconds).sort(([a], [b]) => parseInt(a) - parseInt(b)).map(([k, v]) => k + "s: " + v).join(" · ")]], "shown");
@@ -384,10 +458,36 @@ let folded = new Set(); // section headings folded in this browser
 try { folded = new Set(JSON.parse(localStorage.getItem("folded") || "[]")); } catch {}
 const foldKey = (h2) => h2.firstChild.textContent.trim();
 function applyFolds() {
-  for (const h2 of document.querySelectorAll("section > h2")) h2.parentElement.classList.toggle("folded", folded.has(foldKey(h2)));
+  for (const h2 of document.querySelectorAll("section > h2")) {
+    const section = h2.parentElement, has = Boolean(section.querySelector("table"));
+    section.classList.toggle("folded", folded.has(foldKey(h2)));
+    let button = h2.querySelector(".csv");
+    if (has && !button) {
+      button = document.createElement("button");
+      Object.assign(button, { type: "button", className: "csv", textContent: "CSV", title: "Download this table as CSV" });
+      h2.append(button);
+    }
+    if (button) button.hidden = !has;
+  }
   markMore();
 }
+/// A section's table as a CSV file: numbers and days unformatted (data-csv), the rest as shown.
+function downloadCsv(section) {
+  const table = section.querySelector("table");
+  if (!table) return;
+  const cell = (c) => { const t = c.dataset.csv ?? c.textContent.trim(); return /[",\\r\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const text = [...table.rows].map((tr) => [...tr.cells].map(cell).join(",")).join("\\r\\n") + "\\r\\n";
+  const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\\ufeff" + text], { type: "text/csv;charset=utf-8" }));
+  a.download = [current?.app, slug(foldKey(section.querySelector("h2"))), current?.from, current?.to].filter(Boolean).map(slug).join("_") + ".csv";
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 document.querySelector("main").addEventListener("click", (event) => {
+  const csv = event.target.closest("button.csv");
+  if (csv) { downloadCsv(csv.closest("section")); return; }
+  if (event.target.closest("#retry")) { load(true); return; }
   const h2 = event.target.closest("section > h2");
   if (!h2) return;
   const key = foldKey(h2), section = h2.parentElement;
@@ -402,7 +502,7 @@ $("daily").onclick = (event) => { const row = event.target.closest("tr[data-day]
 for (const el of document.querySelectorAll(".pickable")) {
   el.onclick = (event) => { const row = event.target.closest("tr[data-value]"); if (row) filterBy(el.dataset.column, row.dataset.value); };
 }
-for (const id of ["products", "panels"]) {
+for (const id of ["tiles", "products", "panels"]) {
   $(id).addEventListener("click", (event) => {
     const el = event.target.closest("[data-ev]");
     if (!el || event.target.closest("h2")) return;
