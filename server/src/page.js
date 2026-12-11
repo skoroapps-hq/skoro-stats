@@ -256,6 +256,8 @@ function delta(now, before, rate) {
   }
   if (!before) return now ? '<span class="delta flat">new</span>' : "";
   const change = 100 * (now - before) / before, flat = Math.abs(change) < 0.5;
+  // from a small start a percentage stops meaning anything ("▲ 38833%"): say how many times as much
+  if (now / before >= 10) { const times = now / before; return '<span class="delta up">▲ ' + (times >= 100 ? num(Math.round(times)) : times.toFixed(1).replace(/\\.0$/, "")) + "×</span>"; }
   return '<span class="delta ' + (flat ? "flat" : change > 0 ? "up" : "down") + '">' + (flat ? "no change" : (change > 0 ? "▲ " : "▼ ") + Math.abs(change).toFixed(0) + "%") + "</span>";
 }
 const SINCE_INSTALL = { "0": "install day", "1": "next day", "2-7": "2–7 days", "8-30": "8–30 days", "31+": "31+ days" };
@@ -369,10 +371,13 @@ async function load(fresh) {
                                     : "Compared with the " + d.days + " days before: " + fmtDay(p.from) + " – " + fmtDay(lastBefore);
   const dates = dayList(d.from, d.days), byDay = Object.fromEntries(d.daily.map((r) => [r.day, r]));
   const onPick = (day) => pick(day === picked ? null : day);
+  // the apps with the most sessions over the whole period get a line each; the rest, and apps with none, are in the total only
+  const periodSessions = (name) => d.daily.reduce((s, r) => s + (r.apps?.[name] ?? 0), 0);
+  const ranked = overall ? d.apps.filter((name) => periodSessions(name) > 0).sort((a, b) => periodSessions(b) - periodSessions(a) || a.localeCompare(b)) : [];
   lineChart($("trend"), overall
-    ? { days: dates, onPick, note: d.apps.length > SERIES ? "Apps past the " + SERIES + "th are in the total only" : "",
+    ? { days: dates, onPick, note: ranked.length > SERIES ? "The other " + (ranked.length - SERIES) + " apps are in the total only" : "",
         series: [{ name: "All apps", color: "var(--fg)", total: true, values: dates.map((day) => byDay[day]?.sessions ?? 0) },
-                 ...d.apps.slice(0, SERIES).map((name, i) => ({ name, color: seriesColor(i), values: dates.map((day) => byDay[day]?.apps[name] ?? 0) }))] }
+                 ...ranked.slice(0, SERIES).map((name, i) => ({ name, color: seriesColor(i), values: dates.map((day) => byDay[day]?.apps[name] ?? 0) }))] }
     : { days: dates, onPick, series: [{ name: "Sessions", color: seriesColor(0), values: dates.map((day) => byDay[day]?.sessions ?? 0) },
                                { name: "First launches", color: seriesColor(1), values: dates.map((day) => byDay[day]?.firstRuns ?? 0) }] });
   const returningTotal = d.returning.reduce((s, r) => s + r.sessions, 0);
