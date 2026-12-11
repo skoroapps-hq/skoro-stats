@@ -4,9 +4,10 @@
 // another day can be picked. `filters` (column → value, columns from FILTERS) narrow every
 // section, daily list included, except a breakdown by that same column, so another value can be picked.
 // `previous` holds the tiles' totals for the period just before (or, with a day picked, the
-// same weekday a week earlier), so the page can show the change.
+// same weekday a week earlier), so the page can show the change. `zone`: whose days, "utc" or "pt".
 
 import { apps } from "#apps";
+import { byPacificDay, dayOf, eventPeriod, shift } from "./days.js";
 import { common } from "./schema.js";
 
 /// The buckets of session_start's `days` (days since install), in order.
@@ -39,8 +40,9 @@ export function parseEventFilter(text) {
 }
 
 /// The sessions ("app session") that sent the filter's event with its properties, from `start` on.
-async function eventSessions(env, app, start, f) {
-  const rows = await all(env, "SELECT session, props FROM events WHERE app = ? AND day >= ? AND name = ?", app, start, f.e);
+async function eventSessions(env, app, start, zone, f) {
+  const period = eventPeriod(start, null, zone);
+  const rows = await all(env, `SELECT session, props FROM events WHERE app = ? AND ${period.sql} AND name = ?`, app, ...period.args, f.e);
   const sessions = new Set();
   for (const row of rows) {
     const p = JSON.parse(row.props);
@@ -54,15 +56,17 @@ export const SHARED_FILTERS = FILTERS.filter((column) => column !== "version");
 
 const all = async (env, sql, ...args) => (await env.DB.prepare(sql).bind(...args).all()).results;
 
-const since = (now, days) => new Date(now - (days - 1) * 86_400_000).toISOString().slice(0, 10);
-const shift = (day, days) => new Date(Date.parse(day + "T00:00:00Z") - days * 86_400_000).toISOString().slice(0, 10);
+/// The first day of a period of `days` that ends today.
+const since = (now, days, zone) => shift(dayOf(now, zone), days - 1);
+/// The events of the view: the picked day, or everything from `from` on.
+const viewPeriod = (from, day, zone) => (day ? eventPeriod(day, shift(day, -1), zone) : eventPeriod(from, null, zone));
 
 /// What the period to compare with covers: the same number of days just before `from`, or
-/// with a day picked, that weekday a week earlier. SQL for `day` and its arguments.
-const before = (from, days, day) => {
-  if (day) { const d = shift(day, 7); return { sql: "day = ?", args: [d], label: d, start: d, has: (x) => x === d }; }
+/// with a day picked, that weekday a week earlier. SQL for its events and its arguments.
+const before = (from, days, day, zone) => {
+  if (day) { const d = shift(day, 7); return { ...eventPeriod(d, shift(d, -1), zone), label: d, start: d, has: (x) => x === d }; }
   const start = shift(from, days);
-  return { sql: "day >= ? AND day < ?", args: [start, from], label: start, start, has: (x) => x >= start && x < from };
+  return { ...eventPeriod(start, from, zone), label: start, start, has: (x) => x >= start && x < from };
 };
 
 /// The chosen filters as [column, value], and `narrow(except)`: their SQL and arguments,
@@ -82,10 +86,15 @@ function filtering(filters, columns) {
 /// dashboard filters and breaks down by. Every section that counts sessions is worked out
 /// from these in JavaScript instead of a query of its own over the period's events (D1's free
 /// tier counts rows read). A session whose attributes changed on the way (`pro` after a
-/// purchase) has a row for each, so it counts under both values.
-const sessionRows = (env, where, args) => all(env, `SELECT app, session, day, version, ${sqlColumn("system")} AS system,
-                                                    country, pro, device, first_run AS firstRun
+/// purchase) has a row for each, so it counts under both values. `day` is the zone's day; a Pacific
+/// day never starts before its UTC date, so `day >= start` in `where` holds for both (callers drop the
+/// Pacific day before `start`, which is only partly read).
+async function sessionRows(env, zone, where, args) {
+  const rows = await all(env, `SELECT app, session, day, version, ${sqlColumn("system")} AS system,
+                                                    country, pro, device, first_run AS firstRun, pacific
                                              FROM sessions WHERE ${where}`, ...args);
+  return zone === "pt" ? byPacificDay(rows) : rows;
+}
 
 /// Distinct sessions (and first runs) of `rows` by `keyOf(row)`.
 function sessionsBy(rows, keyOf) {
@@ -213,21 +222,20 @@ export function adoption(rows, keep = 4) {
 /// The events a panel reads.
 const panelEvents = (definition) => definition.events ?? [definition.event];
 
-export async function summary(env, app, days, now = Date.now(), day = null, filters = {}) {
-  const from = since(now, days);
+export async function summary(env, app, days, now = Date.now(), day = null, filters = {}, zone = "utc") {
+  const from = since(now, days, zone);
   const { picked, narrow, matches } = filtering(filters, FILTERS);
   const f = narrow(null);
-  const scope = (day ? "app = ? AND day = ?" : "app = ? AND day >= ?") + f.sql;
-  const p = [app, day ?? from, ...f.args];
+  const period = viewPeriod(from, day, zone);
   const config = apps[app] ?? { panels: [] };
-  const earlier = before(from, days, day);
+  const earlier = before(from, days, day, zone);
 
   const ev = parseEventFilter(filters.ev);
   const [allRows, allEarlierEvents, allEvents, only] = await Promise.all([
-    sessionRows(env, "app = ? AND day >= ?", [app, earliest(from, earlier.start, day ?? from)]),
+    sessionRows(env, zone, "app = ? AND day >= ?", [app, earliest(from, earlier.start, day ?? from)]),
     eventRows(env, `app = ? AND ${earlier.sql}${f.sql}`, [app, ...earlier.args, ...f.args], PAYWALL_EVENTS),
-    eventRows(env, scope, p, [...PAYWALL_EVENTS, "paywall_closed", "locked_tap", "session_start", ...config.panels.flatMap(panelEvents)]),
-    ev ? eventSessions(env, app, earliest(from, earlier.start, day ?? from), ev) : null,
+    eventRows(env, `app = ? AND ${period.sql}${f.sql}`, [app, ...period.args, ...f.args], [...PAYWALL_EVENTS, "paywall_closed", "locked_tap", "session_start", ...config.panels.flatMap(panelEvents)]),
+    ev ? eventSessions(env, app, earliest(from, earlier.start, day ?? from), zone, ev) : null,
   ]);
   // the event filter keeps only the sessions that sent it, in every section and in the period before
   const rows = only ? allRows.filter((row) => only.has(row.app + " " + row.session)) : allRows;
@@ -271,7 +279,7 @@ export async function summary(env, app, days, now = Date.now(), day = null, filt
   const versionDays = byDay(inPeriod.filter(matches("version")), (row) => row.day + " " + row.version,
                             (row) => ({ day: row.day, version: row.version })).map(({ firstRuns, ...row }) => row);
   return {
-    app, days, from, day, filters: { ...Object.fromEntries(picked), ...(ev ? { ev } : {}) },
+    app, days, from, day, zone, filters: { ...Object.fromEntries(picked), ...(ev ? { ev } : {}) },
     apps: Object.keys(apps),
     previous: { ...previous, from: earlier.label },
     daily: byDay(inPeriod.filter(matches(null))),
@@ -290,17 +298,18 @@ export async function summary(env, app, days, now = Date.now(), day = null, filt
 /// All apps side by side: their totals, sessions by day (in total and per app) and the
 /// breakdowns every app shares. Each read is over `app IN (…)`, so the number of queries
 /// stays the same as apps are added. Totals count like an app's own tiles, so the two views agree.
-export async function overview(env, days, now = Date.now(), day = null, filters = {}) {
+export async function overview(env, days, now = Date.now(), day = null, filters = {}, zone = "utc") {
   const names = Object.keys(apps);
-  const from = since(now, days);
+  const from = since(now, days, zone);
   const { picked, narrow, matches } = filtering(filters, SHARED_FILTERS);
   const inApps = `app IN (${names.map(() => "?").join(", ")})`;
   const f = narrow(null);
-  const earlier = before(from, days, day);
+  const earlier = before(from, days, day, zone);
+  const period = viewPeriod(from, day, zone);
   const [rows, earlierEvents, events] = await Promise.all([
-    sessionRows(env, `${inApps} AND day >= ?`, [...names, earliest(from, earlier.start, day ?? from)]),
+    sessionRows(env, zone, `${inApps} AND day >= ?`, [...names, earliest(from, earlier.start, day ?? from)]),
     eventRows(env, `${inApps} AND ${earlier.sql}${f.sql}`, [...names, ...earlier.args, ...f.args], PAYWALL_EVENTS),
-    eventRows(env, `${inApps} AND ${day ? "day = ?" : "day >= ?"}${f.sql}`, [...names, day ?? from, ...f.args], [...PAYWALL_EVENTS, "session_start"]),
+    eventRows(env, `${inApps} AND ${period.sql}${f.sql}`, [...names, ...period.args, ...f.args], [...PAYWALL_EVENTS, "session_start"]),
   ]);
   const daily = byDay(rows.filter((row) => row.day >= from).filter(matches(null)), (row) => row.app + " " + row.day,
                       (row) => ({ app: row.app, day: row.day }));
@@ -329,7 +338,7 @@ export async function overview(env, days, now = Date.now(), day = null, filters 
     dayItems.set(row.day, item);
   }
   return {
-    app: "*", days, from, day, filters: Object.fromEntries(picked),
+    app: "*", days, from, day, zone, filters: Object.fromEntries(picked),
     apps: names,
     previous: { ...previous, from: earlier.label },
     daily: [...dayItems.values()],

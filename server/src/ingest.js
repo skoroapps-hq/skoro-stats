@@ -2,6 +2,7 @@
 // each app's schema allows. Nothing that names a person, a device or a network is stored.
 
 import { apps } from "#apps";
+import { pacificFlags } from "./days.js";
 
 export const schemas = Object.fromEntries(Object.entries(apps).map(([name, app]) => [name, app.schema]));
 
@@ -80,11 +81,12 @@ export async function ingest(request, env, now) {
     const insert = env.DB.prepare(
       "INSERT INTO events (ts, day, app, version, build, os, lang, country, pro, device, session, name, props, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     const session = body.session.toLowerCase();
+    const firstRun = rows.some((row) => row.name === "first_run");
     // The batch's session, once: what the dashboard counts sessions from.
     const seen = env.DB.prepare(
-      `INSERT INTO sessions (app, day, session, version, os, device, country, pro, first_run) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT DO UPDATE SET first_run = MAX(first_run, excluded.first_run)`)
-      .bind(body.app, day, session, body.v, body.os, device, country, body.pro, rows.some((row) => row.name === "first_run") ? 1 : 0);
+      `INSERT INTO sessions (app, day, session, version, os, device, country, pro, first_run, pacific) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT DO UPDATE SET first_run = MAX(first_run, excluded.first_run), pacific = pacific | excluded.pacific`)
+      .bind(body.app, day, session, body.v, body.os, device, country, body.pro, firstRun ? 1 : 0, pacificFlags(now, firstRun));
     await env.DB.batch([...rows.map((row) => insert.bind(now, day, body.app, body.v, body.build, body.os, body.lang, country,
                                                          body.pro, device, session, row.name, row.props, row.at)), seen]);
   }

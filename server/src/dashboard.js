@@ -3,6 +3,7 @@
 import { verify } from "./access.js";
 import { checkCookie, login, loginPage, logout, passwordSet } from "./password.js";
 import { apps } from "#apps";
+import { ZONES } from "./days.js";
 import { page } from "./page.js";
 import { FILTERS, overview, summary } from "./queries.js";
 
@@ -48,9 +49,10 @@ export default {
       const filters = Object.fromEntries(FILTERS.filter((column) => url.searchParams.has(column))
         .map((column) => [column, url.searchParams.get(column).slice(0, 64)]));
       if (url.searchParams.has("ev")) filters.ev = url.searchParams.get("ev").slice(0, 1000);
+      const zone = ZONES.includes(url.searchParams.get("tz")) ? url.searchParams.get("tz") : "utc";
       const body = url.pathname === "/api/overview"
-        ? await overview(env, days, Date.now(), day, filters)
-        : await summary(env, url.searchParams.get("app") || Object.keys(apps)[0], days, Date.now(), day, filters);
+        ? await overview(env, days, Date.now(), day, filters, zone)
+        : await summary(env, url.searchParams.get("app") || Object.keys(apps)[0], days, Date.now(), day, filters, zone);
       const text = JSON.stringify(body);
       if (cache) {
         ctx?.waitUntil(cache.put(key, new Response(text, {

@@ -123,6 +123,7 @@ footer a { color: inherit; }
     <div class="controls">
       <select id="app" aria-label="App"><option value="*">All apps</option>${Object.keys(apps).map((app) => `<option>${escape(app)}</option>`).join("")}</select>
       <select id="days" aria-label="Period"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">365 days</option></select>
+      <select id="zone" aria-label="Time zone of the days" title="Where each day starts and ends"><option value="utc">UTC</option><option value="pt">Pacific (PT)</option></select>
       <button id="reload">Reload</button>
     </div>
   </header>
@@ -284,6 +285,8 @@ if (query.get("app")) { // keep the chosen app across reloads, even one only the
   sel.value = want;
 }
 if ([...$("days").options].some((o) => o.value === query.get("days"))) $("days").value = query.get("days");
+// Whose days to count by: a setting of this browser, for every app, so it isn't part of the link.
+try { if (localStorage.getItem("zone") === "pt") $("zone").value = "pt"; } catch {}
 function remember() {
   const url = new URL(location.href);
   url.searchParams.set("app", $("app").value);
@@ -323,7 +326,7 @@ async function load(fresh) {
   document.body.classList.add("loading");
   let d;
   try {
-    const response = await fetch(endpoint + "days=" + days + (picked ? "&day=" + picked : "") + filterQuery + (fresh === true ? "&fresh=1" : ""), { credentials: "same-origin" });
+    const response = await fetch(endpoint + "days=" + days + (picked ? "&day=" + picked : "") + ($("zone").value === "pt" ? "&tz=pt" : "") + filterQuery + (fresh === true ? "&fresh=1" : ""), { credentials: "same-origin" });
     if (seq !== loads) return;
     if (response.status === 401) throw new Error("you were signed out. Reload the page to sign in again");
     if (!response.ok) throw new Error("the server answered " + response.status);
@@ -338,9 +341,9 @@ async function load(fresh) {
   if (seq !== loads) return;
   document.body.classList.remove("loading");
   $("error").hidden = true;
-  current = { app: overall ? "all-apps" : app, from: d.from, to: picked ?? dayList(d.from, d.days).at(-1) };
+  current = { app: overall ? "all-apps" : app, from: d.from, to: picked ?? dayList(d.from, d.days).at(-1), zone: d.zone === "pt" ? "pt" : null };
   if (d.apps.length) $("app").innerHTML = appOptions(d.apps, app);
-  if (picked && picked < d.from) { pick(null); return; } // the day left the period
+  if (picked && (picked < d.from || picked > dayList(d.from, d.days).at(-1))) { pick(null); return; } // the day left the period
   const counted = picked ? d.daily.filter((r) => r.day === picked) : d.daily;
   const sessions = counted.reduce((s, r) => s + r.sessions, 0), firstRuns = counted.reduce((s, r) => s + r.firstRuns, 0);
   const money = overall ? d.perApp : d.paywalls;
@@ -485,7 +488,7 @@ function downloadCsv(section) {
   const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\\ufeff" + text], { type: "text/csv;charset=utf-8" }));
-  a.download = [current?.app, slug(foldKey(section.querySelector("h2"))), current?.from, current?.to].filter(Boolean).map(slug).join("_") + ".csv";
+  a.download = [current?.app, slug(foldKey(section.querySelector("h2"))), current?.from, current?.to, current?.zone].filter(Boolean).map(slug).join("_") + ".csv";
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -529,6 +532,7 @@ document.addEventListener("keydown", (event) => { // Escape drops filters one by
   if (eventFilter) filterEvent(null); else if (columns.length) filterBy(columns[columns.length - 1], null); else if (picked) pick(null);
 });
 $("reload").onclick = () => load(true); $("app").onchange = () => { for (const column in filters) delete filters[column]; eventFilter = null; picked = null; load(); }; $("days").onchange = load;
+$("zone").onchange = () => { try { localStorage.setItem("zone", $("zone").value); } catch {} load(); };
 load();
 </script>
 </body>

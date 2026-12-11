@@ -247,6 +247,17 @@ There are two ways to sign in:
 The dashboard keeps each answer for 5 minutes (Reload asks for fresh numbers). Check the usage
 with `npx wrangler d1 insights skoro-stats --sort-by reads -c config/wrangler.toml`.
 
+### UTC or Pacific days
+
+The picker next to the period sets where a day starts: UTC, or Pacific Time, whose days App Store
+Connect uses. It applies to every app and is remembered in that browser. Events are cut by their
+exact time. For sessions, `sessions.pacific` says which Pacific days a UTC day's row was seen on;
+it's set in the write each batch makes anyway, so it costs no extra rows.
+
+Migration `0002` fills it in for past sessions: it reads `events` once and writes one row for each
+session seen before Pacific midnight (about a third, if traffic is even through the day). On the
+free plan, check that this fits in the day's 100,000 rows written before you update.
+
 ### How the data is laid out
 
 All apps share **one `events` table**, and a `sessions` table with one row per session and
