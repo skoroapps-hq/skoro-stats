@@ -26,7 +26,11 @@
 body { position: relative; isolation: isolate; margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 a { color: var(--accent); }
 .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
-nav { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+nav { display: flex; align-items: center; justify-content: space-between; padding: 14px calc(50vw - 50%); margin: 0 calc(50% - 50vw);
+  position: sticky; top: 0; z-index: 10; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  background: color-mix(in srgb, var(--bg) 78%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); }
+html { scroll-padding-top: 76px; }
+body { overflow-x: clip; }
 .brand { display: inline-flex; align-items: center; gap: 10px; }
 .brand svg { width: 28px; height: 28px; }
 .brand { font-weight: 700; font-size: 19px; color: var(--fg); text-decoration: none; letter-spacing: -0.01em; }
@@ -95,7 +99,18 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; }
 .prompt pre { margin: 0; white-space: pre-wrap; padding-right: 92px; }
 .copy { position: absolute; top: 16px; right: 16px; font: 600 14px/1 inherit; font-family: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
 .table { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
-table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 720px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 760px; table-layout: fixed; }
+col.label { width: 17%; }
+.mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; margin: 0 8px 0 0; vertical-align: -3px; }
+.mark svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.mark.yes { color: #1f9d5c; background: color-mix(in srgb, #1f9d5c 16%, transparent); }
+.mark.part { color: #c27c00; background: color-mix(in srgb, #e09a10 18%, transparent); }
+.mark.no { color: var(--muted); background: color-mix(in srgb, var(--muted) 16%, transparent); }
+@media (prefers-color-scheme: dark) { .mark.yes { color: #47cf87; } .mark.part { color: #f0b545; } }
+th.us svg { width: 18px; height: 18px; vertical-align: -4px; margin-right: 6px; }
+.cta { margin: 72px 0 0; padding: 44px 32px; text-align: center; border-radius: 20px; border: 1px solid var(--line);
+  background: radial-gradient(80% 120% at 50% 0%, color-mix(in srgb, var(--accent) 14%, var(--card)), var(--card)); }
+.cta h2 { margin-bottom: 10px; } .cta .sub { margin: 0 auto 24px; } .cta .buttons { justify-content: center; }
 th, td { text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
 th { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
@@ -201,20 +216,31 @@ stats.transport = HTTPStatsTransport(app: "notes", key: "&lt;its key&gt;",
     <h2>Compared with</h2>
     <p class="sub">Pick a hosted service if you don't want to run anything yourself, or if you need retention cohorts, user journeys or a web SDK: skoro-stats has none of those.</p>
     <div class="table"><table>
-      <thead><tr><th></th><th class="us">skoro-stats</th><th>TelemetryDeck</th><th>Aptabase</th><th>Firebase Analytics</th></tr></thead>
+      <colgroup><col class="label"><col><col><col><col></colgroup>
+      <thead><tr><th></th><th class="us"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M8 22l5-6 4 3 7-9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>skoro-stats</th><th>TelemetryDeck</th><th>Aptabase</th><th>Firebase Analytics</th></tr></thead>
       <tbody>
-        <tr><td>Cost</td><td class="us">Free, within Cloudflare's free plan</td><td>Free up to 50,000 events a month, then paid</td><td>Free up to 20,000 events a month hosted, then paid; or free on your own server</td><td>Free</td></tr>
-        <tr><td>Where the data lives</td><td class="us">Your Cloudflare account</td><td>Their servers</td><td>Their servers, or yours</td><td>Google's servers</td></tr>
-        <tr><td>Open source</td><td class="us">Everything (MIT)</td><td>The SDKs (MIT), not the server</td><td>Everything (server AGPL, SDKs MIT)</td><td>No: the analytics part is a closed binary</td></tr>
+        <tr><td>Cost</td><td class="us"><span class="mark yes" title="Yes"><svg viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span>Free, within Cloudflare's free plan</td><td><span class="mark part" title="Partly"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></span>Free up to 50,000 events a month, then paid</td><td><span class="mark part" title="Partly"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></span>Free up to 20,000 events a month hosted, then paid; or free on your own server</td><td><span class="mark yes" title="Yes"><svg viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span>Free</td></tr>
+        <tr><td>Where the data lives</td><td class="us"><span class="mark yes" title="Yes"><svg viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span>Your Cloudflare account</td><td><span class="mark no" title="No"><svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></span>Their servers</td><td><span class="mark part" title="Partly"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></span>Their servers, or yours</td><td><span class="mark no" title="No"><svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></span>Google's servers</td></tr>
+        <tr><td>Open source</td><td class="us"><span class="mark yes" title="Yes"><svg viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span>Everything (MIT)</td><td><span class="mark part" title="Partly"><svg viewBox="0 0 12 12"><path d="M3 6h6"/></svg></span>The SDKs (MIT), not the server</td><td><span class="mark yes" title="Yes"><svg viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg></span>Everything (server AGPL, SDKs MIT)</td><td><span class="mark no" title="No"><svg viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5"/></svg></span>No: the analytics part is a closed binary</td></tr>
         <tr><td>You run it</td><td class="us">Yes, about 5 minutes to set up</td><td>No</td><td>No, unless you host it</td><td>No</td></tr>
       </tbody>
     </table></div>
-    <p class="note">Prices as of November 2026, from each product's own pages.</p>
+    <p class="note">Prices as of November 2026, from each product's own pages. Whether running it yourself is a plus is up to you, so that row has no marks.</p>
   </section>
 
-  <section>
+  <section id="tour">
+    <h2>More of the dashboard</h2>
+    <p class="sub">Days since install, versions, OS, countries, paid state and devices, then panels for your app's own events. Tap any row and every section narrows to it.</p>
     <div class="frame"><div class="bar"><i></i><i></i><i></i><span>demo.skorostats.com</span></div><picture><source media="(prefers-color-scheme: dark)" srcset="/details-dark.jpg"><img class="shot" src="/details.jpg" width="1600" height="1722" loading="lazy" alt="Further down the dashboard: days since install, versions, OS, countries, paid state and devices, then the app's own panels"></picture></div>
-    <p class="caption">Further down: days since install, versions, OS, countries, paid state, devices, and the app's own panels.</p>
+  </section>
+
+  <section class="cta">
+    <h2>See it with your own eyes</h2>
+    <p class="sub">The live demo is the real dashboard over made-up numbers that grow every hour. When you're ready, setup takes about 5 minutes.</p>
+    <div class="buttons">
+      <a class="button primary" href="https://demo.skorostats.com">Open the live demo</a>
+      <a class="button" href="https://github.com/skoroapps-hq/skoro-stats">View on GitHub</a>
+    </div>
   </section>
 
   <footer>
