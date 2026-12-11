@@ -17,7 +17,7 @@ are no user IDs, no IP addresses and no device fingerprints.
 Made by the developer of [Code Viewer](https://apps.apple.com/app/apple-store/id756979450?pt=122485603&ct=skorostats&mt=8). Why I built it, and what it showed
 about my own app: [a skipped paywall, a broken rating prompt and six file types](https://skoroapps.com/blog/skoro-stats/).
 
-![The dashboard for one app: sessions, first launches, paywalls and purchases with the change against the period before, a sessions chart, sessions by day and the onboarding funnel](docs/dashboard.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png"><img src="docs/dashboard.png" alt="The dashboard for one app: sessions, first launches, paywalls and purchases with the change against the period before, a sessions chart, sessions by day and the onboarding funnel"></picture>
 
 **[Try the live demo](https://demo.skorostats.com)**: the real dashboard, with made-up numbers that grow every hour.
 
@@ -207,12 +207,13 @@ retention cohorts, user journeys or a web SDK: skoro-stats has none of those.
 The dashboard shows all apps side by side, or one app with a sessions chart, change against
 the period before, the onboarding funnel, paywalls, purchases, version adoption, days since
 install, breakdowns by version, OS, device, country and paid state, and the app's own panels.
-Clicking a day or a value filters every section. It works on a phone too, and until the
+Clicking a day, a value, an event row or the Purchases tile filters every section, and
+each table downloads as CSV. It works on a phone too, and until the
 first event arrives it shows how to send a test event.
 
-![The same app filtered to iPhone sessions from the US: two filter chips at the top, and every number and chart limited to them](docs/dashboard-filtered.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-filtered-dark.png"><img src="docs/dashboard-filtered.png" alt="The same app filtered to iPhone sessions from the US: two filter chips at the top, and every number and chart limited to them"></picture>
 
-![Further down, in dark mode: days since install, versions, OS, countries, paid state and devices, then the app's own panels](docs/dashboard-details.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-details-dark.png"><img src="docs/dashboard-details.png" alt="Further down: days since install, versions, OS, countries, paid state and devices, then the app's own panels"></picture>
 
 To try it, open the [live demo](https://demo.skorostats.com), or, without a Cloudflare account,
 run `npm run demo` in `server/` and open http://localhost:8787. It shows 90 days of made-up data for two apps (`EMPTY=1 npm run demo` shows a fresh install).
