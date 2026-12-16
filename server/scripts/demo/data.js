@@ -100,7 +100,10 @@ export async function fill(env, now, from, to) {
           if (chance(0.09)) send("purchase", { product: pick(plan.products), context: "feature." + feature, outcome: pick({ purchased: 9, cancelled: 3, failed: 1 }) });
           else send("paywall_closed", { context: "feature." + feature, seconds: pick({ "0-3": 4, "3-10": 3, "10-30": 2, "30+": 1 }) });
         }
-        if (first && events.some((e) => e.n === "paywall_shown") && chance(0.06)) send("purchase", { product: pick(plan.products), context: "onboarding", outcome: "purchased" });
+        // only from the onboarding paywall, if this session got that far, and only once
+        const sawOnboarding = events.some((e) => e.n === "paywall_shown" && e.p.context === "onboarding");
+        const bought = events.some((e) => e.n === "purchase" && e.p.outcome === "purchased");
+        if (sawOnboarding && !bought && chance(0.06)) send("purchase", { product: pick(plan.products), context: "onboarding", outcome: "purchased" });
         const body = { app, v: version(plan.releases, d), build: "1", os: android ? pick({ "14": 3, "15": 5, "16": 2 }) : pick({ "17": 2, "18": 5, "26": 4 }),
           lang: "en", pro: tier, device: android ? (chance(0.1) ? "android_tablet" : "android") : (chance(0.15) ? "ipad" : "iphone"), session: uuid(), events };
         const request = new Request("http://demo/v1/events", { method: "POST", body: JSON.stringify(body), headers: { "x-stats-key": KEY, "content-type": "application/json" } });

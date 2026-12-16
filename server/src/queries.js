@@ -175,11 +175,33 @@ function unloggedPaywalls(rows) {
   return byApp;
 }
 
+/// The context of the paywall a row says was seen (the first-run step stands in for an unlogged
+/// one); undefined for any other row.
+const paywallSeen = (row) => row.name === "paywall_shown" ? row.p.context ?? null
+  : row.name === "onboarding_step" && row.p.step === "paywall" ? "onboarding" : undefined;
+
+/// Conversion, counted in sessions so it never passes 100%: by `keyOf(row, context)`, the
+/// sessions that saw a paywall (`saw`) and those of them that bought (`converted`).
+function conversions(rows, keyOf) {
+  const groups = new Map();
+  const group = (key) => groups.get(key) ?? groups.set(key, { saw: new Set(), bought: new Set() }).get(key);
+  for (const row of rows) {
+    const context = paywallSeen(row);
+    if (context !== undefined) group(keyOf(row, context)).saw.add(row.session);
+    if (purchased(row)) group(keyOf(row, row.p.context ?? null)).bought.add(row.session);
+  }
+  return (key) => {
+    const { saw, bought } = group(key);
+    return { saw: saw.size, converted: [...bought].filter((session) => saw.has(session)).length };
+  };
+}
+
 /// The tiles' paywalls and purchases by app: paywalls including the unlogged first-run ones,
-/// purchases that went through. Sessions come from sessionTotals.
+/// purchases that went through, and the sessions behind the conversion. Sessions come from sessionTotals.
 function moneyByApp(rows) {
   const byApp = {};
-  const item = (app) => (byApp[app] ??= { shown: 0, purchased: 0 });
+  const converted = conversions(rows, (row) => row.app);
+  const item = (app) => (byApp[app] ??= { ...NO_MONEY, ...converted(app) });
   for (const row of rows) {
     if (row.name === "paywall_shown") item(row.app).shown++;
     if (purchased(row)) item(row.app).purchased++;
@@ -187,8 +209,9 @@ function moneyByApp(rows) {
   for (const [app, n] of Object.entries(unloggedPaywalls(rows))) item(app).shown += n;
   return byApp;
 }
+const NO_MONEY = { shown: 0, purchased: 0, saw: 0, converted: 0 };
 const moneyTotals = (rows) => Object.values(moneyByApp(rows))
-  .reduce((t, m) => ({ shown: t.shown + m.shown, purchased: t.purchased + m.purchased }), { shown: 0, purchased: 0 });
+  .reduce((t, m) => Object.fromEntries(Object.keys(t).map((key) => [key, t[key] + m[key]])), NO_MONEY);
 
 /// Sessions by days since install (session_start's `days`), every bucket in order; empty
 /// when no session_start carried it.
@@ -257,6 +280,7 @@ export async function summary(env, app, days, now = Date.now(), day = null, filt
   }
   const unlogged = unloggedPaywalls(events)[app] ?? 0;
   if (unlogged) paywall("onboarding").shown += unlogged;
+  const converted = conversions(events, (row, context) => context);
 
   const steps = tally(named(events, "onboarding_step"), (row) => row.p.step ?? null)
     .map((group) => ({ step: group.first.p.step ?? null, sessions: group.sessions.size }))
@@ -264,7 +288,10 @@ export async function summary(env, app, days, now = Date.now(), day = null, filt
   const funnelSteps = config.onboarding
     ? config.onboarding.map((step) => ({ step, sessions: steps.find((row) => row.step === step)?.sessions ?? 0 }))
     : steps;
-  const onboardingBought = new Set(events.filter((row) => purchased(row) && row.p.context === "onboarding").map((row) => row.session));
+  // the funnel's last row: of the sessions that reached the paywall step, if the app logs one
+  const reached = new Set(events.filter((row) => row.name === "onboarding_step" && row.p.step === "paywall").map((row) => row.session));
+  const onboardingBought = new Set(events.filter((row) => purchased(row) && row.p.context === "onboarding" && (!reached.size || reached.has(row.session)))
+    .map((row) => row.session));
   const products = tally(named(events, "purchase"), (row) => JSON.stringify([row.p.product ?? null, row.p.outcome ?? null]))
     .map((group) => ({ product: group.first.p.product ?? null, outcome: group.first.p.outcome ?? null, count: group.count }));
   const locked = tally(named(events, "locked_tap"), (row) => row.p.feature ?? null)
@@ -286,7 +313,8 @@ export async function summary(env, app, days, now = Date.now(), day = null, filt
     adoption: adoption(versionDays),
     returning: returning(events),
     funnel: { steps: funnelSteps, purchased: onboardingBought.size },
-    paywalls: Object.values(paywalls).sort((a, b) => b.shown - a.shown),
+    money: moneyTotals(events),
+    paywalls: Object.values(paywalls).map((item) => ({ ...item, ...converted(item.context) })).sort((a, b) => b.shown - a.shown),
     products,
     locked,
     breakdown: { versions: dimension("version"), systems: dimension("system"), countries: dimension("country"),
@@ -325,8 +353,7 @@ export async function overview(env, days, now = Date.now(), day = null, filters 
       app,
       sessions: rows.reduce((s, row) => s + row.sessions, 0),
       firstRuns: rows.reduce((s, row) => s + row.firstRuns, 0),
-      shown: money[app]?.shown ?? 0,
-      purchased: money[app]?.purchased ?? 0,
+      ...(money[app] ?? NO_MONEY),
     };
   }).sort((a, b) => b.sessions - a.sessions || a.app.localeCompare(b.app));
   const dayItems = new Map();

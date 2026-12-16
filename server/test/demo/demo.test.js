@@ -1,6 +1,7 @@
 // The hosted demo (scripts/demo/worker.js), with the demo's apps (run with --conditions=skoro-demo).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { demoKeys, fill, reseed } from "../../scripts/demo/data.js";
 import demo from "../../scripts/demo/worker.js";
 import dashboard from "../../src/dashboard.js";
 import { database } from "../db.js";
@@ -44,6 +45,18 @@ test("demo: the hourly job adds that hour's sessions and keeps 90 days", async (
   assert.equal(count(env, `SELECT COUNT(*) AS n FROM events WHERE ts < ${hour} OR ts >= ${hour + HOUR}`), 0, "all within the hour");
   const summary = await (await get(env, "/api/summary?app=example&days=1")).json();
   assert.equal(summary.app, "example");
+});
+
+test("demo: every purchase follows its own paywall, once a session", async () => {
+  const env = { DB: database() };
+  const now = Date.UTC(2026, 10, 25);
+  reseed(42);
+  await fill({ ...env, APP_KEYS: demoKeys() }, now, now - 10 * DAY, now);
+  const bought = `SELECT session, json_extract(props, '$.context') AS context FROM events WHERE name = 'purchase' AND json_extract(props, '$.outcome') = 'purchased'`;
+  assert.ok(count(env, `SELECT COUNT(*) AS n FROM (${bought})`) > 10);
+  assert.equal(count(env, `SELECT COUNT(*) - COUNT(DISTINCT session) AS n FROM (${bought})`), 0, "one purchase a session");
+  assert.equal(count(env, `SELECT COUNT(*) AS n FROM (${bought}) b WHERE NOT EXISTS (SELECT 1 FROM events e
+    WHERE e.session = b.session AND e.name = 'paywall_shown' AND json_extract(e.props, '$.context') = b.context)`), 0, "the paywall was shown");
 });
 
 test("demo: the real dashboard still asks for a login", async () => {
