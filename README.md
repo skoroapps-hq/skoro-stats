@@ -12,7 +12,8 @@ are no user IDs, no IP addresses and no device fingerprints.
 - **Allowlisted events:** each app has a schema of the events, properties and values it may
   send, and anything else is dropped at ingest. An app can't send personal data even by mistake.
 - **Built for apps:** purchases, version adoption, days since install, breakdowns by OS,
-  country and device, and panels for each app's own events.
+  country and device, and panels for each app's own
+  [custom events](#built-in-and-custom-events).
 
 Made by the developer of [Code Viewer](https://apps.apple.com/app/apple-store/id756979450?pt=122485603&ct=skorostats&mt=8). Why I built it, and what it showed
 about my own app: [a skipped paywall, a broken rating prompt and six file types](https://skoroapps.com/blog/skoro-stats/).
@@ -23,7 +24,7 @@ about my own app: [a skipped paywall, a broken rating prompt and six file types]
 
 | Folder | What |
 |---|---|
-| `Package.swift`, `Sources/SkoroStats` | the Swift package (iOS 16+) |
+| `ios/` | the Swift package (iOS 16+); its `Package.swift` is at the root, where SwiftPM looks for it |
 | `android/` | the Kotlin client (a JVM library with no Android dependencies) |
 | `server/` | the ingest Worker, the dashboard Worker, the migrations |
 | `server/config.example/` | a template for your apps and your Cloudflare setup |
@@ -92,6 +93,60 @@ The comments in `config.example/apps.js` describe every option.
 A value is either one from the list, or, with `"*"`, any short token (`^[A-Za-z0-9_.]{1,64}$`)
 such as a feature name from your code. Free text never fits, so it can't leak.
 
+### Built-in and custom events
+
+**Built-in events** are the same in every app. The clients have a method for each, and the
+dashboard shows them without any setup:
+
+| Event | Method (Swift and Kotlin) | Where the dashboard shows it |
+|---|---|---|
+| `first_run` | `firstRun` | First launches |
+| `onboarding_step` | `onboardingStep` | Onboarding |
+| `paywall_shown`, `paywall_closed` | `paywallShown`, `paywallClosed` | Paywall by context |
+| `purchase` | `purchase` | Purchases |
+| `locked_tap` | `lockedTap` | Locked features tapped |
+| `session_start` | `sessionStart` | Days since install |
+| `restore`, `review_prompt`, `trial_reminder` | `restore`, `reviewPrompt`, `trialReminder` | only in a panel you add |
+
+**Custom events** are yours: each app has its own, with its own names, properties and values.
+"Notes at launch" and "Exports" in the demo are custom, made up for a notes app. The dashboard
+keeps them apart, under **Custom events** at the end of the app's page. To add one:
+
+1. **Allow it** in the app's schema, `config/schemas/notes.json`:
+   ```json
+   { "export": { "format": ["pdf", "markdown", "text"], "outcome": ["done", "failed", "cancelled"] } }
+   ```
+2. **Show it** with a panel in `config/apps.js`, then run `npm run deploy`:
+   ```js
+   { id: "exports", title: "Exports: format · outcome", type: "values", event: "export", props: ["format", "outcome"] }
+   ```
+3. **Send it** from the app:
+   ```swift
+   stats.send("export", ["format": "pdf", "outcome": "done"])
+   ```
+
+### Telling groups of users apart
+
+`tier` says only whether someone pays, and it's optional. For any other group (a student or a
+teacher, say), add a property of your own to `session_start`:
+
+```swift
+stats.sessionStart(daysSinceInstall: daysSinceInstall, ["role": "teacher"])
+```
+
+```json
+{ "session_start": { "days": ["0", "1", "2-7", "8-30", "31+"], "role": ["student", "teacher"] } }
+```
+
+```js
+{ id: "roles", title: "Role", type: "values", event: "session_start", prop: "role" }
+```
+
+Tap "teacher" in that panel and the app's whole page narrows to teachers' sessions: the funnel,
+paywalls, purchases, everything. Keep groups broad, so that none of them points to one person. An
+app for children has rules of its own (COPPA, the App Store's Kids Category): check them before
+sending anything.
+
 ### Adding an app
 
 1. Add its schema and its entry in `config/apps.js`. `npm test` checks your config: panels
@@ -136,7 +191,8 @@ stats.transport = HTTPStatsTransport(app: "notes", key: "<its key>",
 stats.flush()
 ```
 
-Leave out `tier:` for an app with nothing to buy. Purchases and restores made in the sandbox (TestFlight, or a build run from
+Leave out `tier:` for an app with nothing to buy: the dashboard then has no "Paid state" section.
+Purchases and restores made in the sandbox (TestFlight, or a build run from
 Xcode) aren't sent: the collector asks StoreKit's `AppTransaction` once at launch, and counts
 them when StoreKit can't say, so a real purchase is never lost. The package ships a privacy manifest (no
 tracking; product interaction, not linked to the user, used for analytics). Still mention
@@ -213,10 +269,12 @@ first event arrives it shows how to send a test event.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-filtered-dark.png"><img src="docs/dashboard-filtered.png" alt="The same app filtered to iPhone sessions from the US: two filter chips at the top, and every number and chart limited to them"></picture>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-details-dark.png"><img src="docs/dashboard-details.png" alt="Further down: days since install, versions, OS, countries, paid state and devices, then the app's own panels"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-details-dark.png"><img src="docs/dashboard-details.png" alt="Further down: days since install, versions, OS, countries, paid state, devices and version adoption"></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-custom-dark.png"><img src="docs/dashboard-custom.png" alt="The app's own panels under Custom events: notes at launch, where notes are created from, exports by format and outcome, and rating requests"></picture>
 
 To try it, open the [live demo](https://demo.skorostats.com), or, without a Cloudflare account,
-run `npm run demo` in `server/` and open http://localhost:8787. It shows 90 days of made-up data for two apps (`EMPTY=1 npm run demo` shows a fresh install).
+run `npm run demo` in `server/` and open http://localhost:8787. It shows 90 days of made-up data for four apps (`EMPTY=1 npm run demo` shows a fresh install).
 
 There are two ways to sign in:
 
