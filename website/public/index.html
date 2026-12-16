@@ -118,6 +118,10 @@ td:first-child { color: var(--muted); white-space: nowrap; }
 td.us { font-weight: 600; background: color-mix(in srgb, var(--accent) 7%, transparent); }
 th.us { color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .note { color: var(--muted); font-size: 14px; margin: 10px 2px 0; }
+.card ul { margin: 10px 0 0; padding: 0; list-style: none; font-size: 15px; } .card li { margin: 5px 0; } .card li code { color: var(--fg); }
+.card .more { margin-top: 14px; font-size: 15px; }
+h3.mid { font-size: 20px; margin: 36px 0 14px; letter-spacing: -0.01em; }
+#custom .frame { margin: 0 0 8px; }
 ul.plain { margin: 0; padding-left: 20px; } ul.plain li { margin: 6px 0; }
 footer { margin: 80px 0 0; padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
 footer a { color: var(--muted); }
@@ -129,7 +133,7 @@ footer a { color: var(--muted); }
 <div class="wrap">
   <nav>
     <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M8 22l5-6 4 3 7-9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>skoro-stats</a>
-    <div class="links"><a href="#how">How it works</a><a href="#compare">Compared</a><a href="https://demo.skorostats.com">Live demo</a><a class="gh" href="https://github.com/skoroapps-hq/skoro-stats">GitHub</a></div>
+    <div class="links"><a href="#custom">Custom events</a><a href="#how">How it works</a><a href="#compare">Compared</a><a href="https://demo.skorostats.com">Live demo</a><a class="gh" href="https://github.com/skoroapps-hq/skoro-stats">GitHub</a></div>
   </nav>
 
   <header>
@@ -162,6 +166,35 @@ footer a { color: var(--muted); }
       <div class="card"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18h3"/></svg></span><h3>Built for apps</h3><p>Purchases, version adoption, days since install, and breakdowns by OS, country and device, plus panels for each app's own events.</p></div>
     </div>
     <ul class="chips"><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Tap any row to filter the whole page</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Change against the period before</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2.5l2.2 11h10.6L20.5 8H7"/><circle cx="9.5" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></svg>Paywall conversion by screen</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></svg>Version adoption</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.6 5.7 3.6 9s-1.1 6.3-3.6 9M12 3C9.5 5.7 8.4 8.7 8.4 12s1.1 6.3 3.6 9"/></svg>Countries, OS and devices</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>CSV export</li><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" style="fill:currentColor;stroke:none"/></svg>Light and dark mode</li></ul>
+  </section>
+
+  <section id="custom">
+    <h2>Custom events for each app</h2>
+    <p class="sub">Sessions, onboarding, paywalls and purchases are built in and look the same for every app. On top of that, each app has events of its own: you choose their names, properties and allowed values. The dashboard shows them apart from the rest, under "Custom events". Here they are for three of the demo's apps.</p>
+    <div class="grid">
+      <div class="card"><h3>A notes app</h3><p>How much do people write, and do exports work?</p>
+        <ul><li><code>session_start</code> · notes at launch: 0, 1&#8209;5, 6&#8209;20, 21+</li><li><code>note_created</code> · from home, widget or share</li><li><code>export</code> · format and outcome</li></ul>
+        <p class="more"><a href="https://demo.skorostats.com/?app=example">See it in the demo</a></p></div>
+      <div class="card"><h3>A habit tracker</h3><p>Do streaks last, and does anyone add the widget?</p>
+        <ul><li><code>session_start</code> · habits at launch: 0, 1&#8209;3, 4&#8209;10, 11+</li><li><code>habit_checked</code> · streak length</li><li><code>widget_added</code> · small, medium or large</li></ul>
+        <p class="more"><a href="https://demo.skorostats.com/?app=habits">See it in the demo</a></p></div>
+      <div class="card"><h3>A budget app</h3><p>How do people add expenses, and which report do they open?</p>
+        <ul><li><code>session_start</code> · accounts at launch: 1, 2&#8209;3, 4+</li><li><code>expense_added</code> · manual, widget, shortcut or import</li><li><code>report_viewed</code> · week, month or year</li></ul>
+        <p class="more"><a href="https://demo.skorostats.com/?app=budget">See it in the demo</a></p></div>
+    </div>
+    <h3 class="mid">Adding one takes three steps</h3>
+    <ol class="steps">
+      <li><strong>Allow it in the app's schema</strong>Anything that isn't listed is dropped before it's stored.
+<pre>{ "export": { "format": ["pdf", "markdown", "text"], "outcome": ["done", "failed", "cancelled"] } }</pre></li>
+      <li><strong>Give it a panel</strong>One line in <code>config/apps.js</code>, then <code>npm run deploy</code>. No database migration.
+<pre>{ id: "exports", title: "Exports: format · outcome", type: "values",
+  event: "export", props: ["format", "outcome"] }</pre></li>
+      <li><strong>Send it from the app</strong>From Swift here; the Kotlin client has the same <code>send</code>.
+<pre>stats.send("export", ["format": "pdf", "outcome": "done"])</pre></li>
+    </ol>
+    <h3 class="mid">What it looks like</h3>
+    <div class="frame"><div class="bar"><i></i><i></i><i></i><span>demo.skorostats.com</span></div><picture><source media="(prefers-color-scheme: dark)" srcset="/custom-dark.jpg"><img class="shot" src="/custom.jpg" width="1600" height="968" loading="lazy" alt="The Custom events part of the dashboard for the notes app: notes at launch, where notes are created from, exports by format and outcome, and rating requests"></picture></div>
+    <p class="caption">Tap a row, such as "pdf · failed", and the app's whole page narrows to the sessions that sent it. The same works for groups of users: add a property such as <code>role</code> (student or teacher) to <code>session_start</code>. <a href="https://github.com/skoroapps-hq/skoro-stats#built-in-and-custom-events">More in the README</a></p>
   </section>
 
   <section id="how">
@@ -230,8 +263,8 @@ stats.transport = HTTPStatsTransport(app: "notes", key: "&lt;its key&gt;",
 
   <section id="tour">
     <h2>More of the dashboard</h2>
-    <p class="sub">Days since install, versions, OS, countries, paid state and devices, then panels for your app's own events. Tap any row and every section narrows to it.</p>
-    <div class="frame"><div class="bar"><i></i><i></i><i></i><span>demo.skorostats.com</span></div><picture><source media="(prefers-color-scheme: dark)" srcset="/details-dark.jpg"><img class="shot" src="/details.jpg" width="1600" height="1718" loading="lazy" alt="Further down the dashboard: days since install, versions, OS, countries, paid state and devices, then the app's own panels"></picture></div>
+    <p class="sub">Days since install, versions, OS, countries, paid state, devices and version adoption. Tap any row and every section narrows to it.</p>
+    <div class="frame"><div class="bar"><i></i><i></i><i></i><span>demo.skorostats.com</span></div><picture><source media="(prefers-color-scheme: dark)" srcset="/details-dark.jpg"><img class="shot" src="/details.jpg" width="1600" height="1476" loading="lazy" alt="Further down the dashboard: days since install, versions, OS, countries, paid state, devices and version adoption"></picture></div>
   </section>
 
   <section class="cta">
