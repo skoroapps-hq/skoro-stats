@@ -20,7 +20,7 @@ about my own app: [a skipped paywall, a broken rating prompt and six file types]
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png"><img src="docs/dashboard.png" alt="The dashboard for one app: sessions, first launches, paywalls and purchases with the change against the period before, a sessions chart, sessions by day and the onboarding funnel"></picture>
 
-**[Try the live demo](https://demo.skorostats.com)**: the real dashboard, with made-up numbers that grow every hour.
+**[Try the live demo](https://demo.skorostats.com/?app=habits&days=30)**: the real dashboard, with made-up numbers that grow every hour.
 
 | Folder | What |
 |---|---|
@@ -273,7 +273,7 @@ first event arrives it shows how to send a test event.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-custom-dark.png"><img src="docs/dashboard-custom.png" alt="The app's own panels under Custom events: notes at launch, where notes are created from, exports by format and outcome, and rating requests"></picture>
 
-To try it, open the [live demo](https://demo.skorostats.com), or, without a Cloudflare account,
+To try it, open the [live demo](https://demo.skorostats.com/?app=habits&days=30), or, without a Cloudflare account,
 run `npm run demo` in `server/` and open http://localhost:8787. It shows 90 days of made-up data for four apps (`EMPTY=1 npm run demo` shows a fresh install).
 
 There are two ways to sign in:

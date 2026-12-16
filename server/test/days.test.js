@@ -75,7 +75,7 @@ test("the Pacific period before ends where the period starts", async () => {
   assert.equal(s.from, "2026-12-04");
   assert.deepEqual(s.daily, [{ day: "2026-12-04", sessions: 1, firstRuns: 0 }]);
   assert.equal(s.paywalls[0].shown, 1);
-  assert.deepEqual(s.previous, { sessions: 1, firstRuns: 1, shown: 1, purchased: 0, from: "2026-11-27" });
+  assert.deepEqual(s.previous, { sessions: 1, firstRuns: 1, shown: 1, purchased: 0, saw: 1, converted: 0, from: "2026-11-27" });
 });
 
 test("a batch still writes one session row, however many Pacific days the session is seen on", async () => {

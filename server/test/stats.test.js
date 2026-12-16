@@ -166,6 +166,26 @@ test("the summary counts the funnel, paywalls, locks and purchases", async () =>
   assert.deepEqual(s.apps, Object.keys(apps));
 });
 
+test("conversion counts sessions that saw a paywall, so it never passes 100%", async () => {
+  const e = env();
+  const now = Date.UTC(2026, 10, 2, 12);
+  const id = (n) => `${n}f1c2b3a-1111-4222-8333-444455556666`;
+  const buy = (context) => ({ n: "purchase", p: { product: "yearly", context, outcome: "purchased" } });
+  const saw = (context) => ({ n: "paywall_shown", p: { context } });
+  // one paywall, two purchases; a purchase without a paywall; the same paywall twice, no purchase
+  await ingest(post({ ...base, session: id(1), events: [saw("settings"), buy("settings"), buy("settings")] }), e, now);
+  await ingest(post({ ...base, session: id(2), events: [buy("onboarding")] }), e, now);
+  await ingest(post({ ...base, session: id(3), events: [{ n: "onboarding_step", p: { step: "paywall" } }, saw("settings"), saw("settings")] }), e, now);
+  const s = await summary(e, "reader", 30, now);
+  assert.deepEqual(s.money, { shown: 4, purchased: 3, saw: 2, converted: 1 });
+  const context = (name) => { const { shown, purchased, saw, converted } = s.paywalls.find((p) => p.context === name); return [shown, purchased, saw, converted]; };
+  assert.deepEqual(context("settings"), [3, 2, 2, 1]);
+  assert.deepEqual(context("onboarding"), [1, 1, 1, 0]);
+  assert.equal(s.funnel.purchased, 0, "that purchase never reached the funnel's paywall step");
+  const reader = (await overview(e, 30, now)).perApp.find((a) => a.app === "reader");
+  assert.deepEqual([reader.saw, reader.converted], [2, 1], "the overview agrees");
+});
+
 test("camelCase feature names and contexts are kept", () => {
   const schema = schemas.reader;
   assert.deepEqual(JSON.parse(clean({ n: "locked_tap", p: { feature: "lineComments" } }, schema).props), { feature: "lineComments" });
@@ -380,8 +400,8 @@ test("the overview sets apps side by side and agrees with each app's own totals"
 
     const o = await overview(e, 30, now);
     const cv = o.perApp.find((a) => a.app === "reader"), dm = o.perApp.find((a) => a.app === "demo");
-    assert.deepEqual(cv, { app: "reader", sessions: 2, firstRuns: 1, shown: 2, purchased: 1 }, "the unlogged first-run paywall counts too");
-    assert.deepEqual(dm, { app: "demo", sessions: 1, firstRuns: 1, shown: 1, purchased: 0 });
+    assert.deepEqual(cv, { app: "reader", sessions: 2, firstRuns: 1, shown: 2, purchased: 1, saw: 2, converted: 1 }, "the unlogged first-run paywall counts too");
+    assert.deepEqual(dm, { app: "demo", sessions: 1, firstRuns: 1, shown: 1, purchased: 0, saw: 1, converted: 0 });
     assert.ok(o.perApp.some((a) => a.app === "quiet" && a.sessions === 0), "an app without events is listed");
     const s = await summary(e, "reader", 30, now);
     assert.equal(s.paywalls.reduce((n, p) => n + p.shown, 0), cv.shown);
@@ -427,12 +447,12 @@ test("tiles compare with the period before, or with a picked day a week earlier"
   const now = Date.UTC(2026, 10, 1, 18);
   const s = await summary(e, "reader", 7, now);
   assert.equal(s.from, "2026-10-26");
-  assert.deepEqual(s.previous, { sessions: 2, firstRuns: 0, shown: 2, purchased: 1, from: "2026-10-19" },
+  assert.deepEqual(s.previous, { sessions: 2, firstRuns: 0, shown: 2, purchased: 1, saw: 2, converted: 1, from: "2026-10-19" },
                    "Oct 19–25, without Oct 18; the unlogged first-run paywall counts as shown");
   const o = await overview(e, 7, now);
   assert.deepEqual(o.previous, s.previous, "the overview counts the same way");
   const week = await summary(e, "reader", 30, now, "2026-11-01");
-  assert.deepEqual(week.previous, { sessions: 1, firstRuns: 0, shown: 1, purchased: 1, from: "2026-10-25" }, "Sunday vs the Sunday before");
+  assert.deepEqual(week.previous, { sessions: 1, firstRuns: 0, shown: 1, purchased: 1, saw: 1, converted: 1, from: "2026-10-25" }, "Sunday vs the Sunday before");
 });
 
 test("version adoption keeps the four newest versions and folds the rest", () => {

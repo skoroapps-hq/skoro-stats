@@ -107,8 +107,8 @@ section.folded > :not(h2) { display: none; }
 #welcome code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
 body:not(.nothing) #welcome, body.nothing main > :not(header):not(#welcome):not(footer) { display: none; }
 /* a view that takes a moment dims; quick ones don't flicker */
-main > section, main > .grid { transition: opacity .15s; }
-body.loading main > section, body.loading main > .grid { opacity: .5; transition-delay: .25s; }
+main > section, main > .grid, #custom { transition: opacity .15s; }
+body.loading main > section, body.loading main > .grid, body.loading #custom { opacity: .3; transition-delay: .1s; }
 .error { border: 1px solid var(--bad); color: var(--bad); border-radius: 10px; padding: 10px 14px; font-weight: 600; }
 .error button { margin-left: 8px; }
 .bad { color: var(--bad); font-weight: 600; }
@@ -269,14 +269,11 @@ function delta(now, before, rate) {
 }
 const SINCE_INSTALL = { "0": "install day", "1": "next day", "2-7": "2–7 days", "8-30": "8–30 days", "31+": "31+ days" };
 const weekday = (day) => new Date(day + "T00:00:00Z").getUTCDay();
-const query = new URLSearchParams(location.search);
-let picked = query.get("day") || null;
+let picked = null;
 const COLUMNS = { version: "Version", system: "OS", country: "Country", pro: "Paid state", device: "Device" };
 const filters = {}; // column → value, on top of the day
-for (const column in COLUMNS) if (query.get(column)) filters[column] = query.get(column);
 // One app's event filter: sessions that sent event e with properties p; label is only for the chip.
 let eventFilter = null;
-try { const ev = JSON.parse(query.get("ev") || "null"); if (ev?.e) eventFilter = { e: ev.e, p: ev.p ?? {}, label: query.get("evl") || ev.e }; } catch {}
 const evKey = (e, p) => JSON.stringify({ e, p });
 const evPicked = (e, p) => Boolean(eventFilter) && evKey(eventFilter.e, eventFilter.p) === evKey(e, p);
 const evData = (e, p, label) => ' data-ev="' + esc(evKey(e, p)) + '" data-evl="' + esc(label) + '"';
@@ -285,15 +282,22 @@ function filterEvent(e, p, label) {
   eventFilter = e == null || (eventFilter && evKey(eventFilter.e, eventFilter.p) === evKey(e, p)) ? null : { e, p, label };
   load();
 }
-if (query.get("app")) { // keep the chosen app across reloads, even one only the API lists
-  const sel = $("app"), want = query.get("app");
-  if (![...sel.options].some((o) => o.value === want)) sel.add(new Option(want, want));
+/// The view the address asks for: the app, the period, the day and the filters.
+function readAddress() {
+  const query = new URLSearchParams(location.search);
+  const sel = $("app"), want = query.get("app") || "*";
+  if (![...sel.options].some((o) => o.value === want)) sel.add(new Option(want, want)); // an app only the API lists
   sel.value = want;
+  $("days").value = [...$("days").options].some((o) => o.value === query.get("days")) ? query.get("days") : "30";
+  picked = query.get("day") || null;
+  for (const column in COLUMNS) if (query.get(column)) filters[column] = query.get(column); else delete filters[column];
+  eventFilter = null;
+  try { const ev = JSON.parse(query.get("ev") || "null"); if (ev?.e) eventFilter = { e: ev.e, p: ev.p ?? {}, label: query.get("evl") || ev.e }; } catch {}
 }
-if ([...$("days").options].some((o) => o.value === query.get("days"))) $("days").value = query.get("days");
 // Whose days to count by: a setting of this browser, for every app, so it isn't part of the link.
 try { if (localStorage.getItem("zone") === "pt") $("zone").value = "pt"; } catch {}
-function remember() {
+/// Puts the view in the address: a new one gets its own history entry, so Back undoes the last tap.
+function remember(replace) {
   const url = new URL(location.href);
   url.searchParams.set("app", $("app").value);
   url.searchParams.set("days", $("days").value);
@@ -301,7 +305,7 @@ function remember() {
   for (const column in COLUMNS) if (filters[column] != null) url.searchParams.set(column, filters[column]); else url.searchParams.delete(column);
   if (eventFilter) { url.searchParams.set("ev", evKey(eventFilter.e, eventFilter.p)); url.searchParams.set("evl", eventFilter.label); }
   else { url.searchParams.delete("ev"); url.searchParams.delete("evl"); }
-  history.replaceState(null, "", url);
+  if (replace || url.href === location.href) history.replaceState(null, "", url); else history.pushState(null, "", url);
 }
 function filterBy(column, value) {
   if (value == null || filters[column] === value) delete filters[column]; else filters[column] = value;
@@ -317,11 +321,11 @@ const appOptions = (apps, selected) => '<option value="*">All apps</option>' +
   apps.map((a) => "<option" + (a === selected ? " selected" : "") + ">" + esc(a) + "</option>").join("");
 let loads = 0; // the newest load; an older one's answer is dropped
 let current = null; // what the page shows, for CSV file names
-async function load(fresh) {
+async function load(fresh, replace) { // replace: not a step Back should return to
   const seq = ++loads;
   const app = $("app").value, days = $("days").value, overall = app === ALL;
   if (overall) { delete filters.version; eventFilter = null; } // versions and events differ from app to app
-  remember();
+  remember(replace === true);
   document.body.classList.toggle("overall", overall);
   $("chips").innerHTML = (picked ? chip(fmtDay(picked, true), "day") : "") +
     Object.entries(filters).map(([column, value]) => chip(COLUMNS[column] + ": " + (column === "country" ? (flag(value) + " " + countryName(value)).trim() : value), column)).join("") +
@@ -349,7 +353,7 @@ async function load(fresh) {
   $("error").hidden = true;
   current = { app: overall ? "all-apps" : app, from: d.from, to: picked ?? dayList(d.from, d.days).at(-1), zone: d.zone === "pt" ? "pt" : null };
   if (d.apps.length) $("app").innerHTML = appOptions(d.apps, app);
-  if (picked && (picked < d.from || picked > dayList(d.from, d.days).at(-1))) { pick(null); return; } // the day left the period
+  if (picked && (picked < d.from || picked > dayList(d.from, d.days).at(-1))) { picked = null; load(false, true); return; } // the day left the period
   const counted = picked ? d.daily.filter((r) => r.day === picked) : d.daily;
   const sessions = counted.reduce((s, r) => s + r.sessions, 0), firstRuns = counted.reduce((s, r) => s + r.firstRuns, 0);
   const money = overall ? d.perApp : d.paywalls;
@@ -364,15 +368,19 @@ async function load(fresh) {
     return;
   }
   const p = d.previous, rate = (a, b) => b ? 100 * a / b : null;
+  // conversion: of the sessions that saw a paywall, those that bought. Among sessions picked for a purchase it says nothing.
+  const total = (key) => overall ? d.perApp.reduce((s, r) => s + r[key], 0) : d.money?.[key];
+  const byPurchase = eventFilter?.e === "purchase", conversion = (r) => byPurchase ? "—" : pct(r.converted, r.saw);
+  const converted = { saw: total("saw"), converted: total("converted") };
   // one app: Paywalls shown and Purchases narrow the page to the sessions that saw or bought
   const tileFilters = overall ? {} : { "Paywalls shown": ["paywall_shown", {}, "Sessions that saw a paywall"],
                                        "Purchases": ["purchase", { outcome: "purchased" }, "Sessions that purchased"] };
   $("tiles").innerHTML = [["Sessions", sessions, delta(sessions, p.sessions)], ["First launches", firstRuns, delta(firstRuns, p.firstRuns)],
     ["Paywalls shown", shown, delta(shown, p.shown)], ["Purchases", bought, delta(bought, p.purchased)],
-    ["Paywall → purchase", pct(bought, shown), delta(rate(bought, shown), rate(p.purchased, p.shown), true)]]
-    .map(([t, v, change]) => {
+    ["Paywall → purchase", conversion(converted), byPurchase ? "" : delta(rate(converted.converted, converted.saw), rate(p.converted, p.saw), true), "Of the sessions that saw a paywall, those that bought"]]
+    .map(([t, v, change, title]) => {
       const f = tileFilters[t];
-      const attrs = f ? ' class="tile tappable' + (evPicked(f[0], f[1]) ? " picked" : "") + '" title="Tap to see only these sessions"' + evData(...f) : ' class="tile"';
+      const attrs = f ? ' class="tile tappable' + (evPicked(f[0], f[1]) ? " picked" : "") + '" title="Tap to see only these sessions"' + evData(...f) : ' class="tile"' + (title ? ' title="' + esc(title) + '"' : "");
       return "<div" + attrs + '><span class="muted">' + t + "</span><b>" + num(v) + "</b>" + change + "</div>";
     }).join("");
   const lastBefore = new Date(Date.parse(d.from + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
@@ -406,7 +414,7 @@ async function load(fresh) {
   $("pro").closest("section").hidden = !filters.pro && d.breakdown.pro.length > 0 && d.breakdown.pro.every((r) => r.value === "none");
   if (overall) {
     $("apps").innerHTML = table(d.perApp, [["App", "app"], ["Sessions", "sessions"], ["First launches", "firstRuns"], ["Paywalls shown", "shown"],
-      ["Purchases", "purchased"], ["Conversion", (r) => '<span class="good">' + pct(r.purchased, r.shown) + "</span>", true]], "sessions",
+      ["Purchases", "purchased"], ["Conversion", (r) => '<span class="good">' + conversion(r) + "</span>", true]], "sessions",
       (r) => ' data-app="' + esc(r.app) + '"');
     applyFolds();
     return;
@@ -429,12 +437,12 @@ async function load(fresh) {
   }
   $("funnel").innerHTML = table(funnelRows,
     [["Step", "step"], ["Sessions", "sessions"],
-     ["Of previous", (r) => r.prev == null ? "" : '<span class="' + (r.i === worst?.i ? "bad" : "") + '">' + pct(r.sessions, r.prev) + "</span>", true],
+     ["Of previous", (r) => r.prev == null ? "" : '<span class="' + (r.i === worst?.i ? "bad" : "") + '">' + pct(r.sessions, r.prev) + "</span>" + (r.prev && r.i === funnelRows.length - 1 ? ' <span class="muted">of paywall</span>' : ""), true],
      ["Of first step", (r) => pct(r.sessions, first)]], "sessions") +
     (worst ? '<div class="muted compare">Biggest drop: <b class="bad">' + esc(num(worst.prev - worst.sessions)) + " of " + esc(num(worst.prev)) +
              "</b> sessions (" + pct(worst.prev - worst.sessions, worst.prev) + ") don’t reach “" + esc(worst.step) + "” from “" + esc(funnelRows[worst.i - 1].step) + "”</div>" : "");
   $("paywalls").innerHTML = table(d.paywalls, [["Context", "context"], ["Shown", "shown"], ["Closed", "closed"], ["Purchased", "purchased"],
-    ["Conversion", (r) => '<span class="good">' + pct(r.purchased, r.shown) + "</span>", true],
+    ["Conversion", (r) => '<span class="good">' + conversion(r) + "</span>", true],
     ["Closed within", (r) => Object.entries(r.seconds).sort(([a], [b]) => parseInt(a) - parseInt(b)).map(([k, v]) => k + "s: " + v).join(" · ")]], "shown");
   $("locked").innerHTML = table(d.locked, [["Feature", "feature"], ["Taps", "taps"], ["Sessions that bought", "boughtSessions"]], "taps");
   // a row: that plan and outcome; the outcome alone (its underlined word): that outcome for every plan
@@ -544,8 +552,10 @@ document.addEventListener("keydown", (event) => { // Escape drops filters one by
   if (eventFilter) filterEvent(null); else if (columns.length) filterBy(columns[columns.length - 1], null); else if (picked) pick(null);
 });
 $("reload").onclick = () => load(true); $("app").onchange = () => { for (const column in filters) delete filters[column]; eventFilter = null; picked = null; load(); }; $("days").onchange = load;
+addEventListener("popstate", () => { readAddress(); load(false, true); });
 $("zone").onchange = () => { try { localStorage.setItem("zone", $("zone").value); } catch {} load(); };
-load();
+readAddress();
+load(false, true);
 </script>
 </body>
 </html>`;
