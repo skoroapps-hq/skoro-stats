@@ -20,7 +20,7 @@ open an issue first so we can agree on the approach.
 
 ```sh
 cd server && npm install && npm test   # Node 22.5+
-swift test                             # from the repository root
+swift test                             # from the repository root: Package.swift is there, the code in ios/
 cd android && gradle test              # Gradle 9
 ```
 

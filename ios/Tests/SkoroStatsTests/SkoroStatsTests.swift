@@ -117,7 +117,7 @@ final class SkoroStatsTests: XCTestCase {
     }
 
     func testCommonEventsMatchTheServer() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("server/schemas/common.json")
         let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [String: Any]])
         XCTAssertEqual(Set(schema.keys), Set(StatsCollector.commonEvents.keys))
