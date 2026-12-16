@@ -74,6 +74,12 @@ section.folded > h2::before { transform: rotate(-90deg); }
 section.folded { align-self: start; }
 section.folded > h2 { margin-bottom: 0; }
 section.folded > :not(h2) { display: none; }
+/* the app's own panels, apart from the sections every app has */
+#custom { border-top: 2px solid var(--line); margin-top: 12px; padding-top: 20px; }
+#custom > h2 { font-size: 20px; margin: 0 0 2px; }
+#custom > p { margin: 0 0 14px; }
+#panels .source { margin: -6px 0 8px; }
+#custom code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .nodata { grid-column: 1 / -1; }
 .nodata div { color: var(--muted); font-size: 13px; }
 .delta { display: block; font-size: 12px; font-weight: 600; margin-top: 2px; }
@@ -149,11 +155,11 @@ footer a { color: inherit; }
     <section class="one-app"><h2>Versions <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll pickable" id="versions" data-column="version"></div></section>
     <section><h2>OS <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll pickable" id="systems" data-column="system"></div></section>
     <section><h2>Countries <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll pickable" id="countries" data-column="country"></div></section>
-    <section><h2>Pro state <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll pickable" id="pro" data-column="pro"></div></section>
+    <section><h2>Paid state <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll pickable" id="pro" data-column="pro"></div></section>
     <section><h2>Devices <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll pickable" id="devices" data-column="device"></div></section>
   </div>
-  <div class="grid one-app" id="panels"></div>
   <section class="one-app"><h2>Version adoption <span class="muted" style="font-weight:400">· share of each day’s sessions</span></h2><div class="chart" id="adoption"></div></section>
+  <div class="one-app" id="custom"><h2>Custom events</h2><p class="muted">Only <b id="customApp"></b> has these panels: they’re set up for it in <code>config/apps.js</code>. Every app has the sections above. Tap a row to filter.</p><div class="grid" id="panels"></div></div>
   <footer>Anonymous, allowlisted events · <a href="https://github.com/skoroapps-hq/skoro-stats" target="_blank" rel="noopener">skoro-stats</a></footer>
 </main>
 <script>
@@ -265,7 +271,7 @@ const SINCE_INSTALL = { "0": "install day", "1": "next day", "2-7": "2–7 days"
 const weekday = (day) => new Date(day + "T00:00:00Z").getUTCDay();
 const query = new URLSearchParams(location.search);
 let picked = query.get("day") || null;
-const COLUMNS = { version: "Version", system: "OS", country: "Country", pro: "Pro", device: "Device" };
+const COLUMNS = { version: "Version", system: "OS", country: "Country", pro: "Paid state", device: "Device" };
 const filters = {}; // column → value, on top of the day
 for (const column in COLUMNS) if (query.get(column)) filters[column] = query.get(column);
 // One app's event filter: sessions that sent event e with properties p; label is only for the chip.
@@ -396,6 +402,8 @@ async function load(fresh) {
     $(key).innerHTML = table(d.breakdown[key], [valueColumn, ["Sessions", "sessions"]], "sessions",
       (r) => ' data-value="' + esc(r.value) + '"' + (filters[column] === String(r.value) ? ' class="picked"' : ""));
   }
+  // nothing to buy: every session says "none", so there's nothing to break down
+  $("pro").closest("section").hidden = !filters.pro && d.breakdown.pro.length > 0 && d.breakdown.pro.every((r) => r.value === "none");
   if (overall) {
     $("apps").innerHTML = table(d.perApp, [["App", "app"], ["Sessions", "sessions"], ["First launches", "firstRuns"], ["Paywalls shown", "shown"],
       ["Purchases", "purchased"], ["Conversion", (r) => '<span class="good">' + pct(r.purchased, r.shown) + "</span>", true]], "sessions",
@@ -450,7 +458,11 @@ async function load(fresh) {
     if (p.type === "flags") return evAttrs(p.event, { [r.value]: "1" }, label);
     return "";
   };
-  $("panels").innerHTML = d.panels.filter((p) => p.rows.length).map((p) => "<section><h2>" + esc(p.title) + ' <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll">' +
+  // the event and properties a panel reads, as the app's schema names them
+  const source = (p) => p.event ? '<div class="muted source"><code>' + esc(p.event) + "</code>" + (p.type === "values" ? ": " + p.props.map((prop) => "<code>" + esc(prop) + "</code>").join(", ") : "") + "</div>" : "";
+  $("customApp").textContent = app;
+  $("custom").hidden = !d.panels.length;
+  $("panels").innerHTML = d.panels.filter((p) => p.rows.length).map((p) => "<section><h2>" + esc(p.title) + "</h2>" + source(p) + '<div class="scroll">' +
     table(p.rows.map((r) => ({ ...r, label: panelLabel(p, r.value) })), panelColumns[p.type].map((c) => c[1] === "value" ? [c[0], "label"] : c), "count",
           (r) => panelFilter(p, r)) + "</div></section>").join("") +
     (empty.length ? '<section class="nodata"><h2>Nothing in this period</h2><div>' + empty.map((p) => esc(p.title)).join(" · ") + "</div></section>" : "");
