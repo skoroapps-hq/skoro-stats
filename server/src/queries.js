@@ -136,11 +136,28 @@ const breakdown = (rows, column) => [...sessionsBy(rows, (row) => row[column])]
 /// several sections and panels read the same event.
 async function eventRows(env, where, args, names) {
   const wanted = [...new Set(names)];
-  if (!wanted.length) return [];
-  const rows = await all(env, `SELECT app, session, name, props FROM events
-                               WHERE ${where} AND name IN (${wanted.map(() => "?").join(", ")})`, ...args, ...wanted);
-  return rows.map((row) => ({ app: row.app, session: row.app + " " + row.session, name: row.name, p: JSON.parse(row.props) }));
+  const ids = new Map();
+  const out = [];
+  // A few names per query, one query at a time: a busy app's view reads over 100k events, and
+  // their raw rows (about 0.5 KB each) all at once would outgrow the 128 MB a Worker's isolate has for
+  // every request it serves. Each batch is turned into lean rows before the next is read, with one
+  // string per session. The (app, name, day) index keeps the rows D1 reads the same.
+  for (let i = 0; i < wanted.length; i += EVENT_NAMES_PER_READ) {
+    const batch = wanted.slice(i, i + EVENT_NAMES_PER_READ);
+    const rows = await all(env, `SELECT app, session, name, props FROM events
+                                 WHERE ${where} AND name IN (${batch.map(() => "?").join(", ")})`, ...args, ...batch);
+    for (const { app, session, name, props } of rows) {
+      const key = app + " " + session;
+      let id = ids.get(key);
+      if (id === undefined) ids.set(key, id = key);
+      out.push({ app, session: id, name, p: JSON.parse(props) });
+    }
+  }
+  return out;
 }
+/// Event names per query in eventRows. Measured on terraria's 30-day view (130k events, 27 names): the
+/// heap it needs fell from about 84 MB (one query) to 57 MB, in 9 queries, well within the free plan's 50 a request.
+const EVENT_NAMES_PER_READ = 3;
 
 /// The events every view reads, besides its panels'.
 const PAYWALL_EVENTS = ["onboarding_step", "paywall_shown", "purchase"];
@@ -314,7 +331,7 @@ export async function summary(env, app, days, now = Date.now(), day = null, filt
     returning: returning(events),
     funnel: { steps: funnelSteps, purchased: onboardingBought.size },
     money: moneyTotals(events),
-    paywalls: Object.values(paywalls).map((item) => ({ ...item, ...converted(item.context) })).sort((a, b) => b.shown - a.shown),
+    paywalls: Object.values(paywalls).map((item) => ({ ...item, ...converted(item.context) })).sort((a, b) => b.shown - a.shown || String(a.context).localeCompare(String(b.context))),
     products,
     locked,
     breakdown: { versions: dimension("version"), systems: dimension("system"), countries: dimension("country"),
