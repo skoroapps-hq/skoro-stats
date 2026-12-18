@@ -426,6 +426,22 @@ test("the dashboard page offers all apps first", async () => {
   assert.match(page("me"), /<select id="app" aria-label="App"><option value="\*">All apps<\/option><option>reader<\/option>/);
 });
 
+test("the dashboard page opens on today", async () => {
+  const { page } = await import("../src/page.js");
+  assert.match(page("me"), /<select id="days" aria-label="Period"><option value="1" selected>Today<\/option>/);
+});
+
+test("a one-day view counts today only", async () => {
+  const e = env();
+  const at = (day, session) => ingest(post({ ...base, session, events: [{ n: "session_start" }] }), e, Date.parse(day + "T12:00:00Z"));
+  await at("2026-11-01", "11111111-1111-4111-8111-111111111111");
+  await at("2026-11-02", "22222222-2222-4222-8222-222222222222");
+  const s = await summary(e, "reader", 1, Date.parse("2026-11-02T13:00:00Z"));
+  assert.deepEqual(s.daily, [{ day: "2026-11-02", sessions: 1, firstRuns: 0 }]);
+  assert.equal(s.previous.sessions, 1, "yesterday");
+  assert.equal(s.previous.from, "2026-11-01");
+});
+
 test("an empty dashboard shows where apps send, escaped", async () => {
   const { page } = await import("../src/page.js");
   const html = page("me", { ingest: "https://in.example</script>" });

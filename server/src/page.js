@@ -56,6 +56,7 @@ td small { color: var(--muted); margin-left: 6px; }
 td [data-ev] { text-decoration: underline dotted; text-underline-offset: 3px; }
 #daily tbody tr:hover td, .pickable tbody tr:hover td, #apps tbody tr:hover td { filter: brightness(1.08); }
 body.overall .one-app, body:not(.overall) .all-apps { display: none; }
+body.today .by-day { display: none; } /* a chart or list of days says nothing about one day */
 tr.picked td { background: var(--picked); box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
 tr.picked .bar span { background: var(--accent); opacity: .35; }
 /* the day stays in view when the per-app columns scroll sideways */
@@ -128,7 +129,7 @@ footer a { color: inherit; }
     <div><h1>App Statistics</h1><div class="muted">${signOut ? `<form method="post" action="/logout" class="signout">Signed in with the password · <button>Sign out</button></form>` : `Signed in as ${escape(who)}`} · anonymous events, no identifiers</div></div>
     <div class="controls">
       <select id="app" aria-label="App"><option value="*">All apps</option>${Object.keys(apps).map((app) => `<option>${escape(app)}</option>`).join("")}</select>
-      <select id="days" aria-label="Period"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">365 days</option></select>
+      <select id="days" aria-label="Period"><option value="1" selected>Today</option><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="365">365 days</option></select>
       <select id="zone" aria-label="Time zone of the days" title="Where each day starts and ends"><option value="utc">UTC</option><option value="pt">Pacific (PT)</option></select>
       <button id="reload">Reload</button>
     </div>
@@ -140,9 +141,9 @@ footer a { color: inherit; }
     <pre id="curl"></pre></section>
   <section><div class="tiles" id="tiles"></div><div class="muted compare" id="compare"></div></section>
   <section class="all-apps"><h2>Apps <span class="muted" style="font-weight:400">· tap to open</span></h2><div class="scroll" id="apps"></div></section>
-  <section><h2>Sessions <span class="muted" style="font-weight:400">· tap a day to filter</span></h2><div class="chart" id="trend"></div></section>
+  <section class="by-day"><h2>Sessions <span class="muted" style="font-weight:400">· tap a day to filter</span></h2><div class="chart" id="trend"></div></section>
   <div class="grid">
-    <section><h2>Sessions by day <span class="muted" style="font-weight:400">· tap a day to filter</span></h2><div class="scroll" id="daily"></div></section>
+    <section class="by-day"><h2>Sessions by day <span class="muted" style="font-weight:400">· tap a day to filter</span></h2><div class="scroll" id="daily"></div></section>
     <section class="one-app"><h2>Onboarding</h2><div class="scroll" id="funnel"></div></section>
   </div>
   <section class="one-app"><h2>Paywall by context</h2><div class="scroll" id="paywalls"></div></section>
@@ -158,7 +159,7 @@ footer a { color: inherit; }
     <section><h2>Paid state <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll pickable" id="pro" data-column="pro"></div></section>
     <section><h2>Devices <span class="muted" style="font-weight:400">· tap to filter</span></h2><div class="scroll pickable" id="devices" data-column="device"></div></section>
   </div>
-  <section class="one-app"><h2>Version adoption <span class="muted" style="font-weight:400">· share of each day’s sessions</span></h2><div class="chart" id="adoption"></div></section>
+  <section class="one-app by-day"><h2>Version adoption <span class="muted" style="font-weight:400">· share of each day’s sessions</span></h2><div class="chart" id="adoption"></div></section>
   <div class="one-app" id="custom"><h2>Custom events</h2><p class="muted">Only <b id="customApp"></b> has these panels: they’re set up for it in <code>config/apps.js</code>. Every app has the sections above. Tap a row to filter.</p><div class="grid" id="panels"></div></div>
   <footer>Anonymous, allowlisted events · <a href="https://github.com/skoroapps-hq/skoro-stats" target="_blank" rel="noopener">skoro-stats</a></footer>
 </main>
@@ -288,7 +289,7 @@ function readAddress() {
   const sel = $("app"), want = query.get("app") || "*";
   if (![...sel.options].some((o) => o.value === want)) sel.add(new Option(want, want)); // an app only the API lists
   sel.value = want;
-  $("days").value = [...$("days").options].some((o) => o.value === query.get("days")) ? query.get("days") : "30";
+  $("days").value = [...$("days").options].some((o) => o.value === query.get("days")) ? query.get("days") : "1"; // today: the lightest view to open on
   picked = query.get("day") || null;
   for (const column in COLUMNS) if (query.get(column)) filters[column] = query.get(column); else delete filters[column];
   eventFilter = null;
@@ -323,10 +324,12 @@ let loads = 0; // the newest load; an older one's answer is dropped
 let current = null; // what the page shows, for CSV file names
 async function load(fresh, replace) { // replace: not a step Back should return to
   const seq = ++loads;
-  const app = $("app").value, days = $("days").value, overall = app === ALL;
+  const app = $("app").value, days = $("days").value, overall = app === ALL, today = days === "1";
+  if (today) picked = null; // one day already: nothing to pick
   if (overall) { delete filters.version; eventFilter = null; } // versions and events differ from app to app
   remember(replace === true);
   document.body.classList.toggle("overall", overall);
+  document.body.classList.toggle("today", today);
   $("chips").innerHTML = (picked ? chip(fmtDay(picked, true), "day") : "") +
     Object.entries(filters).map(([column, value]) => chip(COLUMNS[column] + ": " + (column === "country" ? (flag(value) + " " + countryName(value)).trim() : value), column)).join("") +
     (eventFilter ? chip(eventFilter.label, "ev") : "");
@@ -359,7 +362,8 @@ async function load(fresh, replace) { // replace: not a step Back should return 
   const money = overall ? d.perApp : d.paywalls;
   const shown = money.reduce((s, r) => s + r.shown, 0), bought = money.reduce((s, r) => s + r.purchased, 0);
   // A fresh install: nothing at all in the period, nothing filtered. Show how to send a first event.
-  const nothing = !picked && !Object.keys(filters).length && !d.daily.some((r) => r.sessions);
+  // (One quiet app today isn't a fresh install; no app with a session today or yesterday may be.)
+  const nothing = (!today || (overall && !d.previous.sessions)) && !picked && !Object.keys(filters).length && !d.daily.some((r) => r.sessions);
   document.body.classList.toggle("nothing", nothing);
   if (nothing) {
     const body = { app: overall ? d.apps[0] ?? "myapp" : app, v: "1.0", build: "1", os: "18", lang: "en", pro: "free", device: "iphone",
@@ -381,10 +385,11 @@ async function load(fresh, replace) { // replace: not a step Back should return 
     .map(([t, v, change, title]) => {
       const f = tileFilters[t];
       const attrs = f ? ' class="tile tappable' + (evPicked(f[0], f[1]) ? " picked" : "") + '" title="Tap to see only these sessions"' + evData(...f) : ' class="tile"' + (title ? ' title="' + esc(title) + '"' : "");
-      return "<div" + attrs + '><span class="muted">' + t + "</span><b>" + num(v) + "</b>" + change + "</div>";
+      return "<div" + attrs + '><span class="muted">' + t + "</span><b>" + num(v) + "</b>" + (today ? "" : change) + "</div>"; // today isn't over: no change to show
     }).join("");
   const lastBefore = new Date(Date.parse(d.from + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
-  $("compare").textContent = picked ? "Compared with " + fmtDay(p.from, true) + ", a week earlier"
+  $("compare").textContent = today ? "Today so far. All of yesterday: " + num(p.sessions) + " sessions, " + num(p.firstRuns) + " first launches, " + num(p.shown) + " paywalls, " + num(p.purchased) + " purchases"
+                                    : picked ? "Compared with " + fmtDay(p.from, true) + ", a week earlier"
                                     : "Compared with the " + d.days + " days before: " + fmtDay(p.from) + " – " + fmtDay(lastBefore);
   const dates = dayList(d.from, d.days), byDay = Object.fromEntries(d.daily.map((r) => [r.day, r]));
   const onPick = (day) => pick(day === picked ? null : day);
